@@ -617,9 +617,9 @@ async function restoreBackupData(data) {
       await runQuery("DELETE FROM overhead_items");
       for (const oh of data.overhead_items) {
         await runQuery(
-          `INSERT INTO overhead_items (id, category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at, purchase_value_usd, salvage_value_usd, amortization_months, currency_mode)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [oh.id, oh.category, oh.name, oh.monthly_cost, oh.purchase_value, oh.useful_years, oh.salvage_value, oh.notes, oh.created_at, oh.purchase_value_usd ?? 0, oh.salvage_value_usd ?? 0, oh.amortization_months ?? 0, oh.currency_mode ?? 'ARS']
+          `INSERT INTO overhead_items (id, category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at, purchase_value_usd, salvage_value_usd, amortization_months, currency_mode, purchase_date, purchase_price_ars, purchase_usd_rate)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [oh.id, oh.category, oh.name, oh.monthly_cost, oh.purchase_value, oh.useful_years, oh.salvage_value, oh.notes, oh.created_at, oh.purchase_value_usd ?? 0, oh.salvage_value_usd ?? 0, oh.amortization_months ?? 0, oh.currency_mode ?? 'ARS', oh.purchase_date ?? null, oh.purchase_price_ars ?? 0, oh.purchase_usd_rate ?? 0]
         );
       }
     }
@@ -1742,6 +1742,162 @@ app.delete('/api/purchases/:id', async (req, res) => {
 // ==========================================
 // 5.B. COSTOS INDIRECTOS, ACTIVOS (USD) & CARGA FABRIL (OVERHEAD / CIF)
 // ==========================================
+const BNA_USD_SYNC_INTERVAL_MS = 4 * 60 * 60 * 1000; // cada 4 horas
+const historicalUsdCache = new Map();
+
+function parseArsNumber(raw) {
+  if (raw === null || raw === undefined) return NaN;
+  const cleaned = String(raw).trim().replace(/\./g, '').replace(',', '.');
+  return Number(cleaned);
+}
+
+async function fetchWithTimeout(url, timeoutMs = 6500, headers = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'TallerKatmandu/2.0 (+https://taller-katmandu-production.up.railway.app)',
+        'Accept': 'application/json, text/html;q=0.9, */*;q=0.8',
+        ...headers
+      }
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchBnaOfficialSellRate() {
+  // 1. Fuente primaria oficial: sitio del Banco de la Nación Argentina (Dólar Billete Venta)
+  try {
+    const resp = await fetchWithTimeout('https://www.bna.com.ar/Personas', 6500);
+    if (resp.ok) {
+      const html = await resp.text();
+      const match = html.match(/Dolar\s+U\.S\.A<\/td>\s*<td[^>]*>([\d.,]+)<\/td>\s*<td[^>]*>([\d.,]+)<\/td>/i);
+      if (match) {
+        const compra = parseArsNumber(match[1]);
+        const venta = parseArsNumber(match[2]);
+        if (venta > 0 && Number.isFinite(venta)) {
+          return {
+            compra: Number.isFinite(compra) && compra > 0 ? compra : 0,
+            venta,
+            source: 'Banco Nación (Oficial Venta)',
+            updatedAt: new Date().toISOString()
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[USD BNA] Falló consulta directa a bna.com.ar, intentando respaldo DolarAPI:', err.message);
+  }
+
+  // 2. Respaldo automático: DolarAPI Oficial (replica cotización oficial BNA)
+  const fallbackResp = await fetchWithTimeout('https://dolarapi.com/v1/dolares/oficial', 6500);
+  if (!fallbackResp.ok) {
+    throw new Error(`No se pudo obtener la cotización del Dólar Oficial Banco Nación (HTTP ${fallbackResp.status}).`);
+  }
+  const data = await fallbackResp.json();
+  const venta = Number(data?.venta);
+  const compra = Number(data?.compra) || 0;
+  if (!venta || !Number.isFinite(venta) || venta <= 0) {
+    throw new Error('La cotización recibida del Dólar Oficial no es válida.');
+  }
+
+  return {
+    compra,
+    venta,
+    source: 'Banco Nación (Oficial Venta · vía DolarAPI)',
+    updatedAt: data.fechaActualizacion || new Date().toISOString()
+  };
+}
+
+async function fetchHistoricalBnaSellRate(dateStr) {
+  const cleanDate = String(dateStr || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    const err = new Error('Formato de fecha inválido. Usá AAAA-MM-DD.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const [year, month, day] = cleanDate.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    const err = new Error('La fecha ingresada no es válida.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (year < 2011) {
+    const err = new Error('Solo hay cotizaciones históricas oficiales disponibles desde 2011 en adelante.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const todayKey = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
+  if (cleanDate >= todayKey) {
+    const live = await fetchBnaOfficialSellRate();
+    return {
+      requestedDate: cleanDate,
+      rateDate: todayKey,
+      venta: live.venta,
+      compra: live.compra,
+      isExactDate: cleanDate === todayKey,
+      source: live.source
+    };
+  }
+
+  if (historicalUsdCache.has(cleanDate)) {
+    return historicalUsdCache.get(cleanDate);
+  }
+
+  // Buscar la fecha exacta y, si fue fin de semana o feriado, retroceder hasta 10 días al último día hábil
+  for (let offset = 0; offset <= 10; offset += 1) {
+    const d = new Date(parsed.getTime() - offset * 86400000);
+    const yyyy = d.getUTCFullYear();
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    const candidateKey = `${yyyy}-${mm}-${dd}`;
+
+    try {
+      const resp = await fetchWithTimeout(
+        `https://api.argentinadatos.com/v1/cotizaciones/dolares/oficial/${yyyy}/${mm}/${dd}`,
+        5500
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        const venta = Number(json?.venta);
+        const compra = Number(json?.compra) || 0;
+        if (venta > 0 && Number.isFinite(venta)) {
+          const result = {
+            requestedDate: cleanDate,
+            rateDate: json.fecha || candidateKey,
+            venta,
+            compra,
+            isExactDate: offset === 0,
+            source: 'Dólar Oficial Venta Histórico (BNA)'
+          };
+          if (historicalUsdCache.size >= 500) {
+            const firstKey = historicalUsdCache.keys().next().value;
+            historicalUsdCache.delete(firstKey);
+          }
+          historicalUsdCache.set(cleanDate, result);
+          return result;
+        }
+      }
+    } catch (e) {
+      // Si falla un intento puntual, seguir probando días previos o propagar si falla todo
+    }
+  }
+
+  throw new Error(`No se encontró cotización oficial histórica para la fecha ${cleanDate}. Podés ingresar el tipo de cambio manualmente.`);
+}
+
 async function getUsdExchangeRate() {
   const row = await getQuery("SELECT value FROM settings WHERE key = 'usd_exchange_rate'");
   const rate = Number(row?.value);
@@ -1769,6 +1925,77 @@ async function recalculateOverheadSettings() {
   return { totalOverhead, productiveHours: prodHours, hourlyOverheadRate: hourlyRate };
 }
 
+async function applyUsdRateToAssets(rate, source = 'Manual', updatedAt = new Date().toISOString()) {
+  await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('usd_exchange_rate', ?)", [String(rate)]);
+  await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('usd_rate_source', ?)", [String(source)]);
+  await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('usd_rate_updated_at', ?)", [String(updatedAt)]);
+
+  const usdAssets = await allQuery(
+    "SELECT * FROM overhead_items WHERE category = 'amortizaciones' AND (currency_mode = 'USD' OR purchase_value_usd > 0)"
+  );
+
+  for (const asset of usdAssets) {
+    const pvUsd = Number(asset.purchase_value_usd) || 0;
+    const svUsd = Number(asset.salvage_value_usd) || 0;
+    const months = Number(asset.amortization_months) > 0
+      ? Number(asset.amortization_months)
+      : (Number(asset.useful_years) > 0 ? Math.round(Number(asset.useful_years) * 12) : 0);
+
+    if (pvUsd > 0 && months > 0) {
+      const monthlyUsd = Math.max(0, pvUsd - svUsd) / months;
+      const monthlyArs = Math.round(monthlyUsd * rate);
+      const pvArs = Math.round(pvUsd * rate);
+      const svArs = Math.round(svUsd * rate);
+
+      await runQuery(
+        `UPDATE overhead_items SET monthly_cost = ?, purchase_value = ?, salvage_value = ?, currency_mode = 'USD' WHERE id = ?`,
+        [monthlyArs, pvArs, svArs, asset.id]
+      );
+    }
+  }
+
+  const recalc = await recalculateOverheadSettings();
+  return {
+    usdExchangeRate: rate,
+    source,
+    updatedAt,
+    updatedAssetsCount: usdAssets.length,
+    ...recalc
+  };
+}
+
+async function syncBnaUsdRate() {
+  const live = await fetchBnaOfficialSellRate();
+  const applied = await applyUsdRateToAssets(live.venta, live.source, live.updatedAt);
+  return {
+    success: true,
+    compra: live.compra,
+    ...applied
+  };
+}
+
+let bnaUsdSyncTimer = null;
+function startBnaUsdAutoSync() {
+  syncBnaUsdRate()
+    .then((res) => {
+      console.log(`  Dólar BNA Oficial Venta sincronizado: $${res.usdExchangeRate} (${res.source}, ${res.updatedAssetsCount} activo(s) actualizados)`);
+    })
+    .catch((err) => {
+      console.warn('[USD BNA] No se pudo sincronizar al iniciar (se conserva último valor guardado):', err.message);
+    });
+
+  if (bnaUsdSyncTimer) clearInterval(bnaUsdSyncTimer);
+  bnaUsdSyncTimer = setInterval(() => {
+    syncBnaUsdRate()
+      .then((res) => {
+        console.log(`[USD BNA] Actualización periódica: $${res.usdExchangeRate} (${res.source})`);
+      })
+      .catch((err) => {
+        console.warn('[USD BNA] Error en actualización periódica:', err.message);
+      });
+  }, BNA_USD_SYNC_INTERVAL_MS);
+}
+
 app.get('/api/overhead', async (req, res) => {
   try {
     const rawItems = await allQuery("SELECT * FROM overhead_items ORDER BY category ASC, id ASC");
@@ -1784,6 +2011,8 @@ app.get('/api/overhead', async (req, res) => {
     const efficiency = Number(settingsMap.workshop_efficiency_percent) || 82;
     const hourlyRate = Number(settingsMap.hourly_workshop_rate) || 8500;
     const usdExchangeRate = Number(settingsMap.usd_exchange_rate) > 0 ? Number(settingsMap.usd_exchange_rate) : 1200;
+    const usdRateSource = settingsMap.usd_rate_source || 'Banco Nación (Oficial Venta)';
+    const usdRateUpdatedAt = settingsMap.usd_rate_updated_at || null;
 
     // Enriquecer ítems con datos de amortización en USD cuando corresponde
     const items = rawItems.map(item => {
@@ -1809,6 +2038,9 @@ app.get('/api/overhead', async (req, res) => {
         amortization_months: months,
         purchase_value_usd: Number(item.purchase_value_usd) || 0,
         salvage_value_usd: Number(item.salvage_value_usd) || 0,
+        purchase_date: item.purchase_date || null,
+        purchase_price_ars: Number(item.purchase_price_ars) || 0,
+        purchase_usd_rate: Number(item.purchase_usd_rate) || 0,
         effective_purchase_usd: pvUsd,
         effective_salvage_usd: svUsd,
         monthly_amortization_usd: monthlyUsd
@@ -1877,6 +2109,8 @@ app.get('/api/overhead', async (req, res) => {
         totalMonthlyOverhead,
         byCategory,
         usdExchangeRate,
+        usdRateSource,
+        usdRateUpdatedAt,
         assetsSummary,
         capacity: {
           workers,
@@ -1910,6 +2144,9 @@ app.post('/api/overhead', async (req, res) => {
       salvage_value_usd,
       amortization_months,
       currency_mode,
+      purchase_date,
+      purchase_price_ars,
+      purchase_usd_rate,
       notes
     } = req.body;
 
@@ -1920,6 +2157,17 @@ app.post('/api/overhead', async (req, res) => {
     let svUsd = Number(salvage_value_usd) || 0;
     let months = Number(amortization_months) || 0;
     let uy = Number(useful_years) || 0;
+    const cleanPurchaseDate = (purchase_date && /^\d{4}-\d{2}-\d{2}$/.test(String(purchase_date).trim()))
+      ? String(purchase_date).trim()
+      : null;
+    const purchasePriceArs = Math.max(0, Number(purchase_price_ars) || 0);
+    const purchaseUsdRate = Math.max(0, Number(purchase_usd_rate) || 0);
+
+    // Si se cargó precio en pesos + cotización histórica de la fecha de compra, calcular USD automáticamente
+    if (category === 'amortizaciones' && purchasePriceArs > 0 && purchaseUsdRate > 0) {
+      pvUsd = Math.round((purchasePriceArs / purchaseUsdRate) * 100) / 100;
+    }
+
     const isUsd = category === 'amortizaciones' && (currency_mode === 'USD' || pvUsd > 0);
 
     if (months > 0 && uy <= 0) {
@@ -1939,8 +2187,8 @@ app.post('/api/overhead', async (req, res) => {
     }
 
     const result = await runQuery(
-      `INSERT INTO overhead_items (category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at, purchase_value_usd, salvage_value_usd, amortization_months, currency_mode)
-       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?)`,
+      `INSERT INTO overhead_items (category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at, purchase_value_usd, salvage_value_usd, amortization_months, currency_mode, purchase_date, purchase_price_ars, purchase_usd_rate)
+       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?)`,
       [
         category || 'otros',
         name,
@@ -1952,7 +2200,10 @@ app.post('/api/overhead', async (req, res) => {
         isUsd ? pvUsd : 0,
         isUsd ? svUsd : 0,
         months,
-        isUsd ? 'USD' : 'ARS'
+        isUsd ? 'USD' : 'ARS',
+        cleanPurchaseDate,
+        purchasePriceArs,
+        purchaseUsdRate
       ]
     );
 
@@ -1979,6 +2230,9 @@ app.put('/api/overhead/:id', async (req, res) => {
       salvage_value_usd,
       amortization_months,
       currency_mode,
+      purchase_date,
+      purchase_price_ars,
+      purchase_usd_rate,
       notes
     } = req.body;
 
@@ -1989,6 +2243,16 @@ app.put('/api/overhead/:id', async (req, res) => {
     let svUsd = Number(salvage_value_usd) || 0;
     let months = Number(amortization_months) || 0;
     let uy = Number(useful_years) || 0;
+    const cleanPurchaseDate = (purchase_date && /^\d{4}-\d{2}-\d{2}$/.test(String(purchase_date).trim()))
+      ? String(purchase_date).trim()
+      : null;
+    const purchasePriceArs = Math.max(0, Number(purchase_price_ars) || 0);
+    const purchaseUsdRate = Math.max(0, Number(purchase_usd_rate) || 0);
+
+    if (category === 'amortizaciones' && purchasePriceArs > 0 && purchaseUsdRate > 0) {
+      pvUsd = Math.round((purchasePriceArs / purchaseUsdRate) * 100) / 100;
+    }
+
     const isUsd = category === 'amortizaciones' && (currency_mode === 'USD' || pvUsd > 0);
 
     if (months > 0) {
@@ -2009,7 +2273,7 @@ app.put('/api/overhead/:id', async (req, res) => {
 
     await runQuery(
       `UPDATE overhead_items 
-       SET category = ?, name = ?, monthly_cost = ?, purchase_value = ?, useful_years = ?, salvage_value = ?, notes = ?, purchase_value_usd = ?, salvage_value_usd = ?, amortization_months = ?, currency_mode = ?
+       SET category = ?, name = ?, monthly_cost = ?, purchase_value = ?, useful_years = ?, salvage_value = ?, notes = ?, purchase_value_usd = ?, salvage_value_usd = ?, amortization_months = ?, currency_mode = ?, purchase_date = ?, purchase_price_ars = ?, purchase_usd_rate = ?
        WHERE id = ?`,
       [
         category,
@@ -2023,6 +2287,9 @@ app.put('/api/overhead/:id', async (req, res) => {
         isUsd ? svUsd : 0,
         months,
         isUsd ? 'USD' : 'ARS',
+        cleanPurchaseDate,
+        purchasePriceArs,
+        purchaseUsdRate,
         id
       ]
     );
@@ -2046,7 +2313,31 @@ app.delete('/api/overhead/:id', async (req, res) => {
   }
 });
 
-// Actualizar cotización del dólar (USD) y recalcular automáticamente las amortizaciones en USD
+// Sincronizar cotización del Dólar Oficial Banco Nación Venta en vivo y recalcular amortizaciones
+app.post('/api/overhead/usd-rate/sync-bna', async (req, res) => {
+  try {
+    const result = await syncBnaUsdRate();
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'No se pudo consultar el Dólar Oficial Banco Nación.' });
+  }
+});
+
+// Consultar cotización histórica del Dólar Oficial Venta para una fecha de compra (YYYY-MM-DD)
+app.get('/api/overhead/usd-rate/historical', async (req, res) => {
+  try {
+    const dateParam = req.query?.date;
+    if (!dateParam) {
+      return res.status(400).json({ error: 'Indicá una fecha de compra (parámetro date=AAAA-MM-DD).' });
+    }
+    const result = await fetchHistoricalBnaSellRate(dateParam);
+    res.json(result);
+  } catch (err) {
+    res.status(err.statusCode || 502).json({ error: err.message });
+  }
+});
+
+// Actualizar cotización del dólar (USD) manualmente y recalcular automáticamente las amortizaciones en USD
 app.post('/api/overhead/usd-rate', async (req, res) => {
   try {
     const rate = Number(req.body?.usd_exchange_rate);
@@ -2054,39 +2345,10 @@ app.post('/api/overhead/usd-rate', async (req, res) => {
       return res.status(400).json({ error: 'Ingresá una cotización de dólar válida mayor a 0' });
     }
 
-    await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('usd_exchange_rate', ?)", [String(rate)]);
-
-    const usdAssets = await allQuery(
-      "SELECT * FROM overhead_items WHERE category = 'amortizaciones' AND (currency_mode = 'USD' OR purchase_value_usd > 0)"
-    );
-
-    for (const asset of usdAssets) {
-      const pvUsd = Number(asset.purchase_value_usd) || 0;
-      const svUsd = Number(asset.salvage_value_usd) || 0;
-      const months = Number(asset.amortization_months) > 0
-        ? Number(asset.amortization_months)
-        : (Number(asset.useful_years) > 0 ? Math.round(Number(asset.useful_years) * 12) : 0);
-
-      if (pvUsd > 0 && months > 0) {
-        const monthlyUsd = Math.max(0, pvUsd - svUsd) / months;
-        const monthlyArs = Math.round(monthlyUsd * rate);
-        const pvArs = Math.round(pvUsd * rate);
-        const svArs = Math.round(svUsd * rate);
-
-        await runQuery(
-          `UPDATE overhead_items SET monthly_cost = ?, purchase_value = ?, salvage_value = ?, currency_mode = 'USD' WHERE id = ?`,
-          [monthlyArs, pvArs, svArs, asset.id]
-        );
-      }
-    }
-
-    const recalc = await recalculateOverheadSettings();
-
+    const applied = await applyUsdRateToAssets(rate, 'Manual');
     res.json({
       success: true,
-      usdExchangeRate: rate,
-      updatedAssetsCount: usdAssets.length,
-      ...recalc
+      ...applied
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -2683,6 +2945,7 @@ async function startServer() {
     console.log(`  Puerto: http://${HOST}:${PORT}`);
     console.log(`  Base de datos: SQLite en ${dataDir}`);
     startDailyBackupScheduler();
+    startBnaUsdAutoSync();
     console.log(`=======================================================`);
   });
 

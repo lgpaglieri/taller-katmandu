@@ -274,6 +274,15 @@ async function initDatabase() {
   try {
     await runQuery(`ALTER TABLE overhead_items ADD COLUMN currency_mode TEXT DEFAULT 'ARS'`);
   } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE overhead_items ADD COLUMN purchase_date TEXT`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE overhead_items ADD COLUMN purchase_price_ars REAL DEFAULT 0`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE overhead_items ADD COLUMN purchase_usd_rate REAL DEFAULT 0`);
+  } catch (e) {}
 
   await seedInitialData();
 }

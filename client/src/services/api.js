@@ -128,5 +128,7 @@ export const api = {
   deleteOverheadItem: (id) => request(`/overhead/${id}`, { method: 'DELETE' }),
   updateOverheadCapacity: (data) => request('/overhead/capacity', { method: 'POST', body: JSON.stringify(data) }),
   updateOverheadUsdRate: (usd_exchange_rate) => request('/overhead/usd-rate', { method: 'POST', body: JSON.stringify({ usd_exchange_rate }) }),
+  syncBnaUsdRate: () => request('/overhead/usd-rate/sync-bna', { method: 'POST' }),
+  getHistoricalUsdRate: (date) => request(`/overhead/usd-rate/historical?date=${encodeURIComponent(date)}`),
   syncOverheadToEstimator: () => request('/overhead/sync-estimator', { method: 'POST' }),
 };

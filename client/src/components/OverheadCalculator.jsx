@@ -18,7 +18,10 @@ import {
   RefreshCw, 
   Printer, 
   ArrowRight,
-  HardDrive
+  HardDrive,
+  Calendar,
+  Landmark,
+  AlertCircle
 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 import { api } from '../services/api';
@@ -37,6 +40,35 @@ const formatUsd = (amount) => {
   return `US$ ${num.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 };
 
+const formatDateAr = (isoDate) => {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '';
+  const [y, m, d] = isoDate.split('-');
+  return `${d}/${m}/${y}`;
+};
+
+const formatDateTimeAr = (isoTs) => {
+  if (!isoTs) return '';
+  try {
+    return new Date(isoTs).toLocaleString('es-AR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch {
+    return '';
+  }
+};
+
+const getTodayIso = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
 export default function OverheadCalculator({ settings, onRefreshSettings }) {
   const currency = settings?.currency_symbol || '$';
 
@@ -45,9 +77,10 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [syncStatus, setSyncStatus] = useState(null);
 
-  // Cotización del Dólar para Activos (USD -> $)
+  // Cotización del Dólar Oficial Banco Nación Venta para Activos (USD -> $)
   const [usdRateInput, setUsdRateInput] = useState('1200');
   const [isSavingUsdRate, setIsSavingUsdRate] = useState(false);
+  const [isSyncingBna, setIsSyncingBna] = useState(false);
 
   // Parámetros de Capacidad de Taller
   const [capacity, setCapacity] = useState({
@@ -71,16 +104,27 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
     notes: ''
   });
 
-  // Modal Dedicado Crear / Editar Activo del Taller (USD)
+  // Modal Dedicado Crear / Editar Activo del Taller (USD o Pesos + Fecha de Compra)
   const [isAssetModalOpen, setIsAssetModalOpen] = useState(false);
   const [editingAsset, setEditingAsset] = useState(null);
   const [assetForm, setAssetForm] = useState({
     name: '',
+    price_input_mode: 'USD', // 'USD' | 'ARS_DATE'
     purchase_value_usd: '',
+    purchase_date: '',
+    purchase_price_ars: '',
+    purchase_usd_rate: '',
     period_value: '5',
     period_unit: 'years', // 'years' | 'months'
     salvage_value_usd: '',
     notes: ''
+  });
+  const [historicalRateInfo, setHistoricalRateInfo] = useState({
+    loading: false,
+    error: null,
+    rateDate: null,
+    isExactDate: true,
+    source: null
   });
 
   const showNotice = (msg) => {
@@ -112,7 +156,22 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
     loadData();
   }, []);
 
-  // Actualizar Cotización USD y recalcular todas las amortizaciones
+  // Sincronizar Cotización USD en vivo desde Banco Nación (Oficial Venta)
+  const handleSyncBnaUsdRate = async () => {
+    try {
+      setIsSyncingBna(true);
+      const res = await api.syncBnaUsdRate();
+      await loadData();
+      if (onRefreshSettings) onRefreshSettings();
+      showNotice(`✓ Dólar Oficial Banco Nación Venta actualizado a ${formatCurrency(res.usdExchangeRate, currency)}/USD. Se recalcularon ${res.updatedAssetsCount} activo(s) y la Carga Fabril es ${formatCurrency(res.hourlyOverheadRate, currency)}/hora.`);
+    } catch (err) {
+      alert('No se pudo consultar Banco Nación: ' + err.message);
+    } finally {
+      setIsSyncingBna(false);
+    }
+  };
+
+  // Actualizar Cotización USD manualmente y recalcular todas las amortizaciones
   const handleSaveUsdRate = async (e) => {
     e.preventDefault();
     const parsedRate = Number(usdRateInput);
@@ -125,11 +184,86 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
       const res = await api.updateOverheadUsdRate(parsedRate);
       await loadData();
       if (onRefreshSettings) onRefreshSettings();
-      showNotice(`✓ Dólar actualizado a ${formatCurrency(parsedRate, currency)}/USD. Se recalcularon ${res.updatedAssetsCount} activo(s) y la Carga Fabril pasó a ${formatCurrency(res.hourlyOverheadRate, currency)}/hora.`);
+      showNotice(`✓ Dólar actualizado manualmente a ${formatCurrency(parsedRate, currency)}/USD. Se recalcularon ${res.updatedAssetsCount} activo(s) y la Carga Fabril pasó a ${formatCurrency(res.hourlyOverheadRate, currency)}/hora.`);
     } catch (err) {
       alert('Error actualizando cotización USD: ' + err.message);
     } finally {
       setIsSavingUsdRate(false);
+    }
+  };
+
+  // Buscar Dólar Oficial Venta histórico para la fecha de compra elegida
+  const fetchHistoricalRateForDate = async (dateStr) => {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      setHistoricalRateInfo({ loading: false, error: null, rateDate: null, isExactDate: true, source: null });
+      return;
+    }
+    setHistoricalRateInfo({ loading: true, error: null, rateDate: null, isExactDate: true, source: null });
+    try {
+      const res = await api.getHistoricalUsdRate(dateStr);
+      setAssetForm((prev) => {
+        if (prev.purchase_date !== dateStr) return prev;
+        const rate = Number(res.venta) || 0;
+        const ars = Number(prev.purchase_price_ars) || 0;
+        const computedUsd = ars > 0 && rate > 0
+          ? String(Math.round((ars / rate) * 100) / 100)
+          : prev.purchase_value_usd;
+        return {
+          ...prev,
+          purchase_usd_rate: rate > 0 ? String(rate) : prev.purchase_usd_rate,
+          purchase_value_usd: prev.price_input_mode === 'ARS_DATE' ? computedUsd : prev.purchase_value_usd
+        };
+      });
+      setHistoricalRateInfo({
+        loading: false,
+        error: null,
+        rateDate: res.rateDate,
+        isExactDate: Boolean(res.isExactDate),
+        source: res.source
+      });
+    } catch (err) {
+      setHistoricalRateInfo({
+        loading: false,
+        error: err.message || 'No se pudo obtener la cotización histórica. Podés cargarla manualmente.',
+        rateDate: null,
+        isExactDate: false,
+        source: null
+      });
+    }
+  };
+
+  const handleAssetDateChange = (newDate) => {
+    setAssetForm((prev) => ({ ...prev, purchase_date: newDate }));
+    if (assetForm.price_input_mode === 'ARS_DATE' && newDate) {
+      fetchHistoricalRateForDate(newDate);
+    }
+  };
+
+  const handleAssetPriceModeChange = (mode) => {
+    setAssetForm((prev) => {
+      if (mode === 'ARS_DATE') {
+        const nextDate = prev.purchase_date || getTodayIso();
+        return {
+          ...prev,
+          price_input_mode: 'ARS_DATE',
+          purchase_date: nextDate
+        };
+      }
+      // Al pasar a USD directo, conservar el USD calculado si había uno válido
+      const ars = Number(prev.purchase_price_ars) || 0;
+      const rate = Number(prev.purchase_usd_rate) || 0;
+      const computedUsd = ars > 0 && rate > 0 ? String(Math.round((ars / rate) * 100) / 100) : prev.purchase_value_usd;
+      return {
+        ...prev,
+        price_input_mode: 'USD',
+        purchase_value_usd: computedUsd
+      };
+    });
+    if (mode === 'ARS_DATE') {
+      const targetDate = assetForm.purchase_date || getTodayIso();
+      if (!assetForm.purchase_usd_rate || !assetForm.purchase_date) {
+        fetchHistoricalRateForDate(targetDate);
+      }
     }
   };
 
@@ -209,12 +343,17 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
     }
   };
 
-  // Abrir Modal Nuevo Activo (USD)
+  // Abrir Modal Nuevo Activo (USD o Pesos + Fecha)
   const handleOpenCreateAsset = () => {
     setEditingAsset(null);
+    setHistoricalRateInfo({ loading: false, error: null, rateDate: null, isExactDate: true, source: null });
     setAssetForm({
       name: '',
+      price_input_mode: 'USD',
       purchase_value_usd: '',
+      purchase_date: '',
+      purchase_price_ars: '',
+      purchase_usd_rate: '',
       period_value: '5',
       period_unit: 'years',
       salvage_value_usd: '0',
@@ -223,9 +362,10 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
     setIsAssetModalOpen(true);
   };
 
-  // Abrir Modal Editar Activo (USD)
+  // Abrir Modal Editar Activo (USD o Pesos + Fecha)
   const handleOpenEditAsset = (asset) => {
     setEditingAsset(asset);
+    setHistoricalRateInfo({ loading: false, error: null, rateDate: null, isExactDate: true, source: null });
     const months = Number(asset.amortization_months) > 0
       ? Number(asset.amortization_months)
       : (Number(asset.useful_years) > 0 ? Math.round(Number(asset.useful_years) * 12) : 60);
@@ -236,10 +376,15 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
     const salvageUsd = asset.currency_mode === 'USD'
       ? (Number(asset.salvage_value_usd) || 0)
       : (asset.effective_salvage_usd || 0);
+    const hasArsHistory = Number(asset.purchase_price_ars) > 0 && Number(asset.purchase_usd_rate) > 0;
 
     setAssetForm({
       name: asset.name || '',
+      price_input_mode: hasArsHistory ? 'ARS_DATE' : 'USD',
       purchase_value_usd: purchaseUsd !== '' ? String(purchaseUsd) : '',
+      purchase_date: asset.purchase_date || '',
+      purchase_price_ars: hasArsHistory ? String(asset.purchase_price_ars) : '',
+      purchase_usd_rate: hasArsHistory ? String(asset.purchase_usd_rate) : '',
       period_value: String(isExactYears ? months / 12 : months),
       period_unit: isExactYears ? 'years' : 'months',
       salvage_value_usd: String(salvageUsd),
@@ -248,20 +393,42 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
     setIsAssetModalOpen(true);
   };
 
-  // Guardar Activo (USD)
+  // Guardar Activo (USD directo o calculado desde Fecha + Pesos con Dólar Oficial BNA histórico)
   const handleSaveAsset = async (e) => {
     e.preventDefault();
-    const pvUsd = Number(assetForm.purchase_value_usd) || 0;
+    const isArsMode = assetForm.price_input_mode === 'ARS_DATE';
+    const purchasePriceArs = isArsMode ? (Number(assetForm.purchase_price_ars) || 0) : 0;
+    const purchaseUsdRate = isArsMode ? (Number(assetForm.purchase_usd_rate) || 0) : 0;
+    const pvUsd = isArsMode
+      ? (purchasePriceArs > 0 && purchaseUsdRate > 0
+          ? Math.round((purchasePriceArs / purchaseUsdRate) * 100) / 100
+          : 0)
+      : (Number(assetForm.purchase_value_usd) || 0);
+
     const svUsd = Number(assetForm.salvage_value_usd) || 0;
     const periodNum = Number(assetForm.period_value) || 0;
     const months = assetForm.period_unit === 'years'
       ? Math.round(periodNum * 12)
       : Math.round(periodNum);
 
-    if (pvUsd <= 0) {
+    if (isArsMode) {
+      if (!assetForm.purchase_date) {
+        alert('Elegí la fecha de compra del activo.');
+        return;
+      }
+      if (purchasePriceArs <= 0) {
+        alert('Ingresá el precio de compra en pesos mayor a 0.');
+        return;
+      }
+      if (purchaseUsdRate <= 0) {
+        alert('Esperá a que se cargue el Dólar Oficial BNA de esa fecha o ingresalo manualmente.');
+        return;
+      }
+    } else if (pvUsd <= 0) {
       alert('Ingresá un valor de compra en dólares mayor a 0.');
       return;
     }
+
     if (months <= 0) {
       alert('Ingresá un período de amortización mayor a 0.');
       return;
@@ -279,6 +446,9 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
       salvage_value_usd: svUsd,
       amortization_months: months,
       useful_years: Math.round((months / 12) * 100) / 100,
+      purchase_date: assetForm.purchase_date || null,
+      purchase_price_ars: isArsMode ? purchasePriceArs : 0,
+      purchase_usd_rate: isArsMode ? purchaseUsdRate : 0,
       notes: assetForm.notes.trim()
     };
 
@@ -291,7 +461,7 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
       setIsAssetModalOpen(false);
       await loadData();
       if (onRefreshSettings) onRefreshSettings();
-      showNotice(`✓ Activo "${payload.name}" guardado y amortización mensual actualizada en la Carga Fabril.`);
+      showNotice(`✓ Activo "${payload.name}" guardado (${formatUsd(pvUsd)}) y amortización mensual actualizada en la Carga Fabril.`);
     } catch (err) {
       alert('Error guardando activo: ' + err.message);
     }
@@ -317,6 +487,8 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
   const overheadPercentOnLabor = summary.overheadPercentOnLabor || 0;
   const byCategory = summary.byCategory || {};
   const usdExchangeRate = summary.usdExchangeRate || Number(usdRateInput) || 1200;
+  const usdRateSource = summary.usdRateSource || 'Banco Nación (Oficial Venta)';
+  const usdRateUpdatedAt = summary.usdRateUpdatedAt || null;
   const assetsSummary = summary.assetsSummary || {
     count: assets.length,
     totalPurchaseUsd: 0,
@@ -332,8 +504,15 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
   // Cálculo simulado para un mueble específico
   const simulatedProjectOverhead = Math.round(Number(simulatorHours || 0) * hourlyOverheadRate);
 
-  // Cálculo en vivo dentro del modal de Activo USD
-  const previewPurchaseUsd = Number(assetForm.purchase_value_usd) || 0;
+  // Cálculo en vivo dentro del modal de Activo USD (soporta USD directo o Fecha + Pesos)
+  const isAssetArsMode = assetForm.price_input_mode === 'ARS_DATE';
+  const previewArsPrice = Number(assetForm.purchase_price_ars) || 0;
+  const previewHistRate = Number(assetForm.purchase_usd_rate) || 0;
+  const previewPurchaseUsd = isAssetArsMode
+    ? (previewArsPrice > 0 && previewHistRate > 0
+        ? Math.round((previewArsPrice / previewHistRate) * 100) / 100
+        : 0)
+    : (Number(assetForm.purchase_value_usd) || 0);
   const previewSalvageUsd = Number(assetForm.salvage_value_usd) || 0;
   const previewPeriodNum = Number(assetForm.period_value) || 0;
   const previewMonths = assetForm.period_unit === 'years'
@@ -433,48 +612,69 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
       {activeSection === 'assets' && (
         <div className="space-y-6">
           
-          {/* Barra de Tipo de Cambio USD */}
-          <form
-            onSubmit={handleSaveUsdRate}
-            className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-          >
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 border border-emerald-200 dark:border-emerald-800">
-                <DollarSign className="w-5 h-5" />
+          {/* Barra de Tipo de Cambio USD — Dólar Oficial Banco Nación Venta */}
+          <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 border border-emerald-200 dark:border-emerald-800">
+                  <Landmark className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-black text-slate-900 dark:text-slate-100">
+                      Dólar Oficial Banco Nación Venta (USD → {currency})
+                    </h2>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                      {usdRateSource}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Se actualiza automáticamente con el <b>Dólar Oficial Banco Nación Venta</b> (al iniciar y cada 4 horas) para recalcular todas las amortizaciones en {currency} y tu Carga Fabril.
+                    {usdRateUpdatedAt && (
+                      <span className="ml-1.5 text-slate-400">
+                        Última actualización: <b>{formatDateTimeAr(usdRateUpdatedAt)}</b>
+                      </span>
+                    )}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2 className="text-sm font-black text-slate-900 dark:text-slate-100">
-                  Cotización del Dólar para Amortizaciones (USD → {currency})
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Todos los activos se valúan en USD para proteger tu reposición de maquinaria. Al actualizar el dólar, se recalculan automáticamente las amortizaciones mensuales en {currency} y tu tasa de Carga Fabril.
-                </p>
-              </div>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700">
-                <span className="text-xs font-bold text-slate-500">1 USD = {currency}</span>
-                <input
-                  type="number"
-                  min="1"
-                  step="any"
-                  required
-                  value={usdRateInput}
-                  onChange={(e) => setUsdRateInput(e.target.value)}
-                  className="w-24 text-sm font-black bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none text-right"
-                />
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleSyncBnaUsdRate}
+                  disabled={isSyncingBna}
+                  className="bg-[#3a4537] hover:bg-[#496566] text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60 transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBna ? 'animate-spin' : ''}`} />
+                  {isSyncingBna ? 'Consultando BNA...' : 'Actualizar desde Banco Nación'}
+                </button>
+
+                <form onSubmit={handleSaveUsdRate} className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700">
+                    <span className="text-xs font-bold text-slate-500">1 USD = {currency}</span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      required
+                      value={usdRateInput}
+                      onChange={(e) => setUsdRateInput(e.target.value)}
+                      className="w-24 text-sm font-black bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none text-right"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isSavingUsdRate}
+                    className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold px-3 py-2.5 rounded-xl cursor-pointer disabled:opacity-60 border border-slate-200 dark:border-slate-700"
+                    title="Aplicar un tipo de cambio manual"
+                  >
+                    {isSavingUsdRate ? '...' : 'Manual'}
+                  </button>
+                </form>
               </div>
-              <button
-                type="submit"
-                disabled={isSavingUsdRate}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSavingUsdRate ? 'animate-spin' : ''}`} />
-                {isSavingUsdRate ? 'Recalculando...' : 'Actualizar Dólar'}
-              </button>
             </div>
-          </form>
+          </div>
 
           {/* 4 KPIs de Activos en USD y su impacto en Carga Fabril */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -611,7 +811,17 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
                             )}
                           </td>
                           <td className="py-3 px-4 text-right font-mono font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                            {formatUsd(asset.effective_purchase_usd)}
+                            <div>{formatUsd(asset.effective_purchase_usd)}</div>
+                            {Number(asset.purchase_price_ars) > 0 && Number(asset.purchase_usd_rate) > 0 ? (
+                              <div className="text-[10px] font-sans font-normal text-slate-400 mt-0.5">
+                                {asset.purchase_date ? `${formatDateAr(asset.purchase_date)} · ` : ''}
+                                {formatCurrency(asset.purchase_price_ars, currency)} @ {formatCurrency(asset.purchase_usd_rate, currency)}
+                              </div>
+                            ) : asset.purchase_date ? (
+                              <div className="text-[10px] font-sans font-normal text-slate-400 mt-0.5">
+                                Compra: {formatDateAr(asset.purchase_date)}
+                              </div>
+                            ) : null}
                           </td>
                           <td className="py-3 px-4 text-center whitespace-nowrap">
                             <span className="inline-flex flex-col items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
@@ -1136,26 +1346,180 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Valor de Compra (USD)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">US$</span>
+              {/* Selector de Modo de Carga del Valor de Compra */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  ¿Cómo querés cargar el valor de compra?
+                </label>
+                <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => handleAssetPriceModeChange('USD')}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                      assetForm.price_input_mode === 'USD'
+                        ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs border border-slate-200 dark:border-slate-700'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <DollarSign className="w-3.5 h-3.5" />
+                    <span>En Dólares (USD)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAssetPriceModeChange('ARS_DATE')}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                      assetForm.price_input_mode === 'ARS_DATE'
+                        ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs border border-slate-200 dark:border-slate-700'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>En Pesos ({currency}) + Fecha</span>
+                  </button>
+                </div>
+              </div>
+
+              {assetForm.price_input_mode === 'ARS_DATE' ? (
+                <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Fecha de Compra
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        max={getTodayIso()}
+                        min="2011-01-01"
+                        value={assetForm.purchase_date}
+                        onChange={(e) => handleAssetDateChange(e.target.value)}
+                        className="w-full text-sm p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 font-semibold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Precio Pagado en Pesos ({currency})
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">{currency}</span>
+                        <input
+                          type="number"
+                          min="1"
+                          step="any"
+                          required
+                          placeholder="2500000"
+                          value={assetForm.purchase_price_ars}
+                          onChange={(e) => setAssetForm({ ...assetForm, purchase_price_ars: e.target.value })}
+                          className="w-full pl-8 pr-3 py-2.5 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 font-mono font-black"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                          Dólar Oficial BNA Venta de esa fecha
+                        </label>
+                        {assetForm.purchase_date && (
+                          <button
+                            type="button"
+                            onClick={() => fetchHistoricalRateForDate(assetForm.purchase_date)}
+                            disabled={historicalRateInfo.loading}
+                            className="text-[10px] font-bold text-emerald-700 hover:underline flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className={`w-2.5 h-2.5 ${historicalRateInfo.loading ? 'animate-spin' : ''}`} />
+                            Buscar BNA
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">{currency}</span>
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          required
+                          placeholder={historicalRateInfo.loading ? 'Buscando...' : '1150'}
+                          value={assetForm.purchase_usd_rate}
+                          onChange={(e) => setAssetForm({ ...assetForm, purchase_usd_rate: e.target.value })}
+                          className="w-full pl-8 pr-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 font-mono font-bold"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="bg-white dark:bg-slate-900 px-3 py-2 rounded-lg border border-emerald-200 dark:border-emerald-800 flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-500">Valor en USD:</span>
+                      <span className="font-mono text-base font-black text-emerald-700 dark:text-emerald-300">
+                        {formatUsd(previewPurchaseUsd)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {historicalRateInfo.loading && (
+                    <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                      <RefreshCw className="w-3 h-3 animate-spin text-emerald-600" />
+                      Consultando Dólar Oficial Banco Nación Venta para el {formatDateAr(assetForm.purchase_date)}...
+                    </div>
+                  )}
+
+                  {!historicalRateInfo.loading && historicalRateInfo.rateDate && !historicalRateInfo.error && (
+                    <div className="text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {historicalRateInfo.isExactDate
+                          ? `Cotización oficial del ${formatDateAr(historicalRateInfo.rateDate)} aplicada automáticamente.`
+                          : `Fin de semana / feriado: se tomó la cotización oficial del último día hábil (${formatDateAr(historicalRateInfo.rateDate)}).`}
+                      </span>
+                    </div>
+                  )}
+
+                  {!historicalRateInfo.loading && historicalRateInfo.error && (
+                    <div className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{historicalRateInfo.error}</span>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Valor de Compra (USD)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">US$</span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="any"
+                        required
+                        placeholder="4500"
+                        value={assetForm.purchase_value_usd}
+                        onChange={(e) => setAssetForm({ ...assetForm, purchase_value_usd: e.target.value })}
+                        className="w-full pl-10 pr-3 py-2.5 text-sm border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-black"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Fecha de Compra (Opcional)
+                    </label>
                     <input
-                      type="number"
-                      min="1"
-                      step="any"
-                      required
-                      placeholder="4500"
-                      value={assetForm.purchase_value_usd}
-                      onChange={(e) => setAssetForm({ ...assetForm, purchase_value_usd: e.target.value })}
-                      className="w-full pl-10 pr-3 py-2.5 text-sm border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-black"
+                      type="date"
+                      max={getTodayIso()}
+                      value={assetForm.purchase_date}
+                      onChange={(e) => setAssetForm({ ...assetForm, purchase_date: e.target.value })}
+                      className="w-full text-sm p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 font-medium"
                     />
                   </div>
                 </div>
+              )}
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                     Período de Amortización
@@ -1180,41 +1544,41 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
                     </select>
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Valor Final / Residual al fin de la amortización (USD)
-                  </label>
-                  <div className="flex items-center gap-1">
-                    {[0, 10, 20, 30].map((pct) => (
-                      <button
-                        key={pct}
-                        type="button"
-                        onClick={() => {
-                          const base = Number(assetForm.purchase_value_usd) || 0;
-                          setAssetForm({ ...assetForm, salvage_value_usd: String(Math.round((base * pct) / 100)) });
-                        }}
-                        className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-amber-100 text-slate-600 dark:text-slate-300 cursor-pointer"
-                        title={`Estimar valor final al ${pct}% del valor de compra`}
-                      >
-                        {pct}%
-                      </button>
-                    ))}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      Valor Final / Residual (USD)
+                    </label>
+                    <div className="flex items-center gap-1">
+                      {[0, 10, 20, 30].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => {
+                            const base = previewPurchaseUsd || 0;
+                            setAssetForm({ ...assetForm, salvage_value_usd: String(Math.round((base * pct) / 100)) });
+                          }}
+                          className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-amber-100 text-slate-600 dark:text-slate-300 cursor-pointer"
+                          title={`Estimar valor final al ${pct}% del valor de compra en USD`}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">US$</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    placeholder="0"
-                    value={assetForm.salvage_value_usd}
-                    onChange={(e) => setAssetForm({ ...assetForm, salvage_value_usd: e.target.value })}
-                    className="w-full pl-10 pr-3 py-2.5 text-sm border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold"
-                  />
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">US$</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder="0"
+                      value={assetForm.salvage_value_usd}
+                      onChange={(e) => setAssetForm({ ...assetForm, salvage_value_usd: e.target.value })}
+                      className="w-full pl-10 pr-3 py-2.5 text-sm border border-slate-300 dark:border-slate-700 rounded-lg font-mono font-bold"
+                    />
+                  </div>
                 </div>
               </div>
 
