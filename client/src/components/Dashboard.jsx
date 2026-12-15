@@ -47,18 +47,23 @@ export default function Dashboard({
     <div className="space-y-6">
       
       {/* Saludo y Botones de Acción Rápida */}
-      <div className="bg-gradient-to-r from-amber-900/90 via-slate-900 to-slate-900 rounded-2xl p-6 text-white shadow-xl border border-amber-800/30">
+      <div className="bg-gradient-to-r from-[#243821] via-[#1b2b19] to-[#141f13] rounded-2xl p-6 text-white shadow-xl border border-amber-700/40">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-semibold mb-2 border border-amber-500/30">
-              <Hammer className="w-3.5 h-3.5" /> Panel de Control de Carpintería
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 border-[#d6d1c6]/60 bg-[#d6d1c6] shadow-lg shrink-0">
+              <img src="/logo-kmnd.png" alt="Logo KMND" className="w-full h-full object-cover" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Bienvenido a {settings?.business_name || 'Taller Katmandú'}
-            </h1>
-            <p className="text-slate-300 text-sm mt-1">
-              Control integral de producción, costos, catálogo de planos y salud económica del taller.
-            </p>
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/25 text-amber-200 text-xs font-semibold mb-1.5 border border-amber-400/30">
+                <Hammer className="w-3.5 h-3.5" /> KMND • Panel de Control de Carpintería
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#f4f2ec]">
+                Bienvenido a {settings?.business_name || 'Taller Katmandú'}
+              </h1>
+              <p className="text-amber-100/80 text-sm mt-1">
+                Control integral de producción, costos, catálogo de planos y salud económica del taller.
+              </p>
+            </div>
           </div>
 
           {/* Botones de acción inmediata */}

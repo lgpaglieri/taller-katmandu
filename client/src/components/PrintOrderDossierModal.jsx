@@ -246,13 +246,20 @@ export default function PrintOrderDossierModal({
               className="flex flex-col sm:flex-row sm:items-center justify-between pb-1 border-b border-black gap-1"
               style={{ borderColor: '#000000' }}
             >
-              <div>
-                <span className="font-black text-xs sm:text-sm tracking-wide uppercase block" style={{ color: '#000000' }}>
-                  {settings?.business_name || 'TALLER KATMANDÚ'}
-                </span>
-                <span className="text-[9.5px] font-bold uppercase tracking-wider text-neutral-800" style={{ color: '#000000' }}>
-                  HOJA DE TALLER & GUÍA DE FABRICACIÓN
-                </span>
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={`${window.location.origin}/logo-kmnd-mark.png`}
+                  alt="KMND"
+                  style={{ width: '34px', height: '34px', objectFit: 'contain' }}
+                />
+                <div>
+                  <span className="font-black text-xs sm:text-sm tracking-wide uppercase block" style={{ color: '#000000' }}>
+                    {settings?.business_name || 'TALLER KATMANDÚ'}
+                  </span>
+                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-neutral-800" style={{ color: '#000000' }}>
+                    HOJA DE TALLER & GUÍA DE FABRICACIÓN
+                  </span>
+                </div>
               </div>
               <div className="text-left sm:text-right">
                 <span 

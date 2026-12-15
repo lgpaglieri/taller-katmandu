@@ -109,13 +109,20 @@ export default function PrintDeliveryReceiptModal({
       
       {/* Encabezado */}
       <div className="flex items-center justify-between pb-1.5 border-b-2 border-black" style={{ borderColor: '#000000' }}>
-        <div>
-          <span className="font-black text-sm tracking-wide uppercase block" style={{ color: '#000000' }}>
-            {settings?.business_name || 'TALLER KATMANDÚ'}
-          </span>
-          <span className="text-[9px] font-bold text-neutral-800 uppercase tracking-wider block" style={{ color: '#000000' }}>
-            {settings?.tagline || 'Carpintería de Muebles a Medida & Diseño'} • Tel: {settings?.phone || '-'}
-          </span>
+        <div className="flex items-center gap-2.5">
+          <img
+            src={`${window.location.origin}/logo-kmnd-mark.png`}
+            alt="KMND"
+            style={{ width: '36px', height: '36px', objectFit: 'contain' }}
+          />
+          <div>
+            <span className="font-black text-sm tracking-wide uppercase block" style={{ color: '#000000' }}>
+              {settings?.business_name || 'TALLER KATMANDÚ'}
+            </span>
+            <span className="text-[9px] font-bold text-neutral-800 uppercase tracking-wider block" style={{ color: '#000000' }}>
+              {settings?.tagline || 'Carpintería de Muebles a Medida & Diseño'} • Tel: {settings?.phone || '-'}
+            </span>
+          </div>
         </div>
         <div className="text-right">
           <span className="text-[10px] font-black uppercase px-2 py-0.5 border border-black inline-block bg-white" style={{ borderColor: '#000000', color: '#000000' }}>

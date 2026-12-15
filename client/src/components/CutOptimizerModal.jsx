@@ -252,13 +252,16 @@ export default function CutOptimizerModal({
           
           <!-- Encabezado compacto -->
           <div style="border-bottom: 2px solid #000000; padding-bottom: 3px; margin-bottom: 5px; display: flex; justify-content: space-between; align-items: flex-end;">
-            <div>
-              <span style="font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; display: block;">
-                TALLER KATMANDÚ • MAPA DE CORTE EN BANCO / SIERRA
-              </span>
-              <span style="font-size: 11px; font-weight: 800; text-transform: uppercase;">
-                Mueble / Trabajo: ${furnitureTitle || 'Producción de Taller'}
-              </span>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <img src="${window.location.origin}/logo-kmnd-mark.png" alt="KMND" style="width: 30px; height: 30px; object-fit: contain;" />
+              <div>
+                <span style="font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; display: block;">
+                  TALLER KATMANDÚ (KMND) • MAPA DE CORTE EN BANCO / SIERRA
+                </span>
+                <span style="font-size: 11px; font-weight: 800; text-transform: uppercase;">
+                  Mueble / Trabajo: ${furnitureTitle || 'Producción de Taller'}
+                </span>
+              </div>
             </div>
             <div style="text-align: right;">
               <span style="font-size: 12px; font-weight: 900; border: 2px solid #000000; padding: 1px 6px; display: inline-block;">
@@ -389,11 +392,10 @@ export default function CutOptimizerModal({
             {/* Botón Imprimir Placa Actual */}
             <button
               onClick={() => handlePrintA4(false)}
-              className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md hover:shadow-lg transition-all active:scale-95 border-2 border-amber-200"
-              style={{ backgroundColor: '#fbbf24', color: '#090d16', borderColor: '#fef08a' }}
+              className="bg-[#d6d1c6] hover:bg-[#e8e3d8] text-[#1d2e1b] font-black text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md hover:shadow-lg transition-all active:scale-95 border-2 border-[#9ebd98]"
               title="Imprimir plano de la placa actual en hoja A4 horizontal"
             >
-              <Printer className="w-4 h-4 text-slate-950" />
+              <Printer className="w-4 h-4 text-[#1d2e1b]" />
               <span>Imprimir Placa {currentSheet ? currentSheet.index : 1} en A4</span>
             </button>
 

@@ -121,24 +121,28 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
       <aside
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        className={`fixed top-0 left-0 bottom-0 w-72 bg-slate-900 text-white shadow-2xl z-50 flex flex-col border-r border-amber-900/30 transition-transform duration-300 ease-out select-none ${
+        className={`fixed top-0 left-0 bottom-0 w-72 bg-[#162215] text-white shadow-2xl z-50 flex flex-col border-r border-amber-800/40 transition-transform duration-300 ease-out select-none ${
           isVisible ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         {/* Cabecera del Menú Lateral */}
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <div className="p-4 border-b border-amber-900/50 flex items-center justify-between bg-[#111a10]">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-600 to-amber-800 flex items-center justify-center shadow-md border border-amber-500/30 shrink-0">
-              <Hammer className="w-5 h-5 text-amber-100" />
+            <div className="w-11 h-11 rounded-xl overflow-hidden shadow-md border border-[#d6d1c6]/50 bg-[#d6d1c6] shrink-0">
+              <img
+                src="/logo-kmnd.png"
+                alt="KMND"
+                className="w-full h-full object-cover"
+              />
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="font-black text-sm tracking-wide text-amber-400">
+                <span className="font-black text-sm tracking-wide text-[#e8e3d8]">
                   {settings?.business_name || 'TALLER KATMANDÚ'}
                 </span>
               </div>
-              <p className="text-[10px] text-slate-400 font-medium">
-                {settings?.tagline || 'Gestión Integral de Carpintería'}
+              <p className="text-[10px] text-amber-300/80 font-medium">
+                {settings?.tagline || 'KMND • Carpintería a Medida'}
               </p>
             </div>
           </div>
@@ -281,11 +285,11 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
       </aside>
 
       {/* 5. BARRA SUPERIOR COMPACTA Y MODERNA */}
-      <header className="bg-slate-900 text-white shadow-md sticky top-0 z-30 border-b border-amber-900/30">
+      <header className="bg-[#162215] text-white shadow-md sticky top-0 z-30 border-b border-amber-800/40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-14">
             
-            {/* Lado Izquierdo: Botón Menú + Sección Activa */}
+            {/* Lado Izquierdo: Logo KMND + Botón Menú + Sección Activa */}
             <div className="flex items-center gap-3">
               {/* Botón Disparador del Menú Lateral */}
               <button
@@ -298,14 +302,23 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
                 <span className="hidden sm:inline">Menú</span>
               </button>
 
+              {/* Emblema KMND */}
+              <button
+                onClick={() => setActiveTab('dashboard')}
+                className="w-9 h-9 rounded-lg overflow-hidden border border-[#d6d1c6]/50 bg-[#d6d1c6] shadow-xs shrink-0 cursor-pointer hover:scale-105 transition-transform"
+                title="Ir al Tablero General - Taller Katmandú (KMND)"
+              >
+                <img src="/logo-kmnd.png" alt="KMND" className="w-full h-full object-cover" />
+              </button>
+
               {/* Título de la Sección Actual */}
-              <div className="flex items-center gap-2 pl-1 border-l border-slate-800">
-                <CurrentIcon className="w-4 h-4 text-amber-400 shrink-0" />
+              <div className="flex items-center gap-2 pl-2 border-l border-amber-900/60">
+                <CurrentIcon className="w-4 h-4 text-amber-300 shrink-0" />
                 <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-sm text-slate-100 tracking-wide">
+                  <span className="font-extrabold text-sm text-[#f4f2ec] tracking-wide">
                     {currentItem.label}
                   </span>
-                  <span className="hidden md:inline text-[11px] text-slate-400 font-normal">
+                  <span className="hidden md:inline text-[11px] text-amber-200/70 font-normal">
                     — {currentItem.desc}
                   </span>
                 </div>

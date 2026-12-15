@@ -40,9 +40,13 @@ export default function PrintQuoteModal({ quoteData, settings, onClose }) {
           
           {/* Membrete del Taller */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b-2 border-amber-800/80 gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl bg-amber-800 text-white flex items-center justify-center font-bold">
-                <Hammer className="w-7 h-7" />
+            <div className="flex items-center gap-3.5">
+              <div className="w-16 h-16 rounded-xl bg-[#f4f2ec] border border-amber-800/20 p-1.5 flex items-center justify-center shrink-0">
+                <img
+                  src="/logo-kmnd-mark.png"
+                  alt="Logo Taller Katmandú KMND"
+                  className="w-full h-full object-contain"
+                />
               </div>
               <div>
                 <h1 className="text-2xl font-black text-slate-900 tracking-tight">

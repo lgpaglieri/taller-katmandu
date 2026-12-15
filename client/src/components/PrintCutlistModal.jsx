@@ -41,18 +41,25 @@ export default function PrintCutlistModal({ order, settings, onClose }) {
           
           {/* Cabecera Técnica */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b-2 border-slate-800 gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-widest text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-300">
-                  {settings?.business_name || 'TALLER KATMANDÚ'} • PRODUCCIÓN
-                </span>
-                <span className="text-xs font-mono font-bold text-slate-600">
-                  ORDEN: {order.order_number}
-                </span>
+            <div className="flex items-center gap-3.5">
+              <img
+                src="/logo-kmnd-mark.png"
+                alt="KMND"
+                className="w-14 h-14 object-contain shrink-0"
+              />
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-widest text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-300">
+                    {settings?.business_name || 'TALLER KATMANDÚ'} • PRODUCCIÓN
+                  </span>
+                  <span className="text-xs font-mono font-bold text-slate-600">
+                    ORDEN: {order.order_number}
+                  </span>
+                </div>
+                <h1 className="text-2xl font-black text-slate-900 mt-1">
+                  {order.title}
+                </h1>
               </div>
-              <h1 className="text-2xl font-black text-slate-900 mt-1">
-                {order.title}
-              </h1>
             </div>
 
             <div className="text-left sm:text-right text-xs">

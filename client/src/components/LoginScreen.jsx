@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Hammer, Lock, User, Eye, EyeOff, Loader2, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Lock, User, Eye, EyeOff, Loader2, ShieldCheck, AlertCircle } from 'lucide-react';
 import { api } from '../services/api';
 
 export default function LoginScreen({ onLoginSuccess }) {
@@ -24,18 +24,22 @@ export default function LoginScreen({ onLoginSuccess }) {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-        {/* Cabecera */}
-        <div className="bg-slate-900 px-6 py-7 text-center border-b border-amber-900/40 relative">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-amber-500 to-amber-700 flex items-center justify-center shadow-lg shadow-amber-900/50 border border-amber-400/30 mb-3">
-            <Hammer className="w-8 h-8 text-amber-50" />
+    <div className="min-h-screen bg-gradient-to-br from-[#121c11] via-[#1c2b1a] to-[#0e160d] flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-[#2d462a]/40 dark:border-slate-800 overflow-hidden">
+        {/* Cabecera con Logo KMND */}
+        <div className="bg-gradient-to-b from-[#1e2f1c] to-[#162315] px-6 py-7 text-center border-b border-amber-800/50 relative">
+          <div className="w-24 h-24 mx-auto rounded-2xl overflow-hidden shadow-xl border-2 border-[#d6d1c6]/60 bg-[#d6d1c6] mb-3.5">
+            <img
+              src="/logo-kmnd.png"
+              alt="Logo Taller Katmandú KMND"
+              className="w-full h-full object-cover"
+            />
           </div>
-          <h1 className="text-xl font-black tracking-wider text-amber-400 uppercase">
+          <h1 className="text-xl font-black tracking-wider text-[#e8e3d8] uppercase">
             Taller Katmandú
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Sistema Integral de Gestión de Carpintería • Acceso Privado
+          <p className="text-xs text-amber-300/90 mt-1 font-medium">
+            KMND • Sistema Integral de Carpintería
           </p>
         </div>
 
