@@ -260,6 +260,20 @@ async function initDatabase() {
     await runQuery(`ALTER TABLE orders ADD COLUMN rejected_at TEXT`);
   } catch (e) {}
 
+  // Migraciones automáticas seguras para activos de taller en USD en overhead_items
+  try {
+    await runQuery(`ALTER TABLE overhead_items ADD COLUMN purchase_value_usd REAL DEFAULT 0`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE overhead_items ADD COLUMN salvage_value_usd REAL DEFAULT 0`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE overhead_items ADD COLUMN amortization_months REAL DEFAULT 0`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE overhead_items ADD COLUMN currency_mode TEXT DEFAULT 'ARS'`);
+  } catch (e) {}
+
   await seedInitialData();
 }
 
@@ -637,7 +651,8 @@ async function seedInitialData() {
     ['workshop_daily_hours', '8'],           // 8 horas por jornada
     ['workshop_monthly_days', '21'],         // 21 días laborables al mes
     ['workshop_efficiency_percent', '82'],   // 82% tiempo efectivo productivo
-    ['hourly_overhead_rate', '5200']         // Tasa horaria de carga fabril $/h
+    ['hourly_overhead_rate', '5200'],        // Tasa horaria de carga fabril $/h
+    ['usd_exchange_rate', '1200']            // Cotización USD para cálculo de amortizaciones de activos
   ];
   for (const [k, v] of defaultCapacity) {
     const existing = await getQuery("SELECT value FROM settings WHERE key = ?", [k]);

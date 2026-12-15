@@ -116,11 +116,12 @@ export const api = {
   deleteQuote: (id) => request(`/quotes/${id}`, { method: 'DELETE' }),
   convertToOrder: (id) => request(`/quotes/${id}/convert-to-order`, { method: 'POST' }),
 
-  // Costos Indirectos y Carga Fabril (CIF)
+  // Costos Indirectos, Activos (USD) y Carga Fabril (CIF)
   getOverhead: () => request('/overhead'),
   createOverheadItem: (data) => request('/overhead', { method: 'POST', body: JSON.stringify(data) }),
   updateOverheadItem: (id, data) => request(`/overhead/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteOverheadItem: (id) => request(`/overhead/${id}`, { method: 'DELETE' }),
   updateOverheadCapacity: (data) => request('/overhead/capacity', { method: 'POST', body: JSON.stringify(data) }),
+  updateOverheadUsdRate: (usd_exchange_rate) => request('/overhead/usd-rate', { method: 'POST', body: JSON.stringify({ usd_exchange_rate }) }),
   syncOverheadToEstimator: () => request('/overhead/sync-estimator', { method: 'POST' }),
 };

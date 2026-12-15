@@ -435,9 +435,9 @@ app.post('/api/restore', async (req, res) => {
         await runQuery("DELETE FROM overhead_items");
         for (const oh of data.overhead_items) {
           await runQuery(
-            `INSERT INTO overhead_items (id, category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [oh.id, oh.category, oh.name, oh.monthly_cost, oh.purchase_value, oh.useful_years, oh.salvage_value, oh.notes, oh.created_at]
+            `INSERT INTO overhead_items (id, category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at, purchase_value_usd, salvage_value_usd, amortization_months, currency_mode)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [oh.id, oh.category, oh.name, oh.monthly_cost, oh.purchase_value, oh.useful_years, oh.salvage_value, oh.notes, oh.created_at, oh.purchase_value_usd ?? 0, oh.salvage_value_usd ?? 0, oh.amortization_months ?? 0, oh.currency_mode ?? 'ARS']
           );
         }
       }
@@ -1283,13 +1283,40 @@ app.delete('/api/purchases/:id', async (req, res) => {
 });
 
 // ==========================================
-// 5.B. COSTOS INDIRECTOS & CARGA FABRIL (OVERHEAD / CIF)
+// 5.B. COSTOS INDIRECTOS, ACTIVOS (USD) & CARGA FABRIL (OVERHEAD / CIF)
 // ==========================================
+async function getUsdExchangeRate() {
+  const row = await getQuery("SELECT value FROM settings WHERE key = 'usd_exchange_rate'");
+  const rate = Number(row?.value);
+  return rate > 0 ? rate : 1200;
+}
+
+async function recalculateOverheadSettings() {
+  const items = await allQuery("SELECT monthly_cost FROM overhead_items");
+  const totalOverhead = items.reduce((sum, i) => sum + (Number(i.monthly_cost) || 0), 0);
+
+  const settingsRows = await allQuery("SELECT key, value FROM settings");
+  const map = {};
+  settingsRows.forEach(r => { map[r.key] = r.value; });
+
+  const w = Number(map.workshop_workers_count) || 2;
+  const dh = Number(map.workshop_daily_hours) || 8;
+  const md = Number(map.workshop_monthly_days) || 21;
+  const eff = Number(map.workshop_efficiency_percent) || 82;
+  const prodHours = (w * dh * md * (eff / 100)) || 1;
+  const hourlyRate = Math.round(totalOverhead / prodHours);
+
+  await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('fixed_monthly_costs', ?)", [String(totalOverhead)]);
+  await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('hourly_overhead_rate', ?)", [String(hourlyRate)]);
+
+  return { totalOverhead, productiveHours: prodHours, hourlyOverheadRate: hourlyRate };
+}
+
 app.get('/api/overhead', async (req, res) => {
   try {
-    const items = await allQuery("SELECT * FROM overhead_items ORDER BY category ASC, id ASC");
+    const rawItems = await allQuery("SELECT * FROM overhead_items ORDER BY category ASC, id ASC");
     
-    // Obtener parámetros de capacidad de taller de settings
+    // Obtener parámetros de capacidad de taller y dólar de settings
     const settingsRows = await allQuery("SELECT key, value FROM settings");
     const settingsMap = {};
     settingsRows.forEach(r => { settingsMap[r.key] = r.value; });
@@ -1299,6 +1326,37 @@ app.get('/api/overhead', async (req, res) => {
     const monthlyDays = Number(settingsMap.workshop_monthly_days) || 21;
     const efficiency = Number(settingsMap.workshop_efficiency_percent) || 82;
     const hourlyRate = Number(settingsMap.hourly_workshop_rate) || 8500;
+    const usdExchangeRate = Number(settingsMap.usd_exchange_rate) > 0 ? Number(settingsMap.usd_exchange_rate) : 1200;
+
+    // Enriquecer ítems con datos de amortización en USD cuando corresponde
+    const items = rawItems.map(item => {
+      const isUsd = item.currency_mode === 'USD' || Number(item.purchase_value_usd) > 0;
+      const months = Number(item.amortization_months) > 0
+        ? Number(item.amortization_months)
+        : (Number(item.useful_years) > 0 ? Math.round(Number(item.useful_years) * 12) : 0);
+      const pvUsd = isUsd
+        ? (Number(item.purchase_value_usd) || 0)
+        : (Number(item.purchase_value) > 0 ? Math.round((Number(item.purchase_value) / usdExchangeRate) * 100) / 100 : 0);
+      const svUsd = isUsd
+        ? (Number(item.salvage_value_usd) || 0)
+        : (Number(item.salvage_value) > 0 ? Math.round((Number(item.salvage_value) / usdExchangeRate) * 100) / 100 : 0);
+      const monthlyUsd = item.category === 'amortizaciones'
+        ? (months > 0 && pvUsd > 0
+            ? Math.round((Math.max(0, pvUsd - svUsd) / months) * 100) / 100
+            : Math.round(((Number(item.monthly_cost) || 0) / usdExchangeRate) * 100) / 100)
+        : 0;
+
+      return {
+        ...item,
+        currency_mode: isUsd ? 'USD' : (item.currency_mode || 'ARS'),
+        amortization_months: months,
+        purchase_value_usd: Number(item.purchase_value_usd) || 0,
+        salvage_value_usd: Number(item.salvage_value_usd) || 0,
+        effective_purchase_usd: pvUsd,
+        effective_salvage_usd: svUsd,
+        monthly_amortization_usd: monthlyUsd
+      };
+    });
 
     // Calcular costos totales y subtotales por categoría
     let totalMonthlyOverhead = 0;
@@ -1321,6 +1379,28 @@ app.get('/api/overhead', async (req, res) => {
       }
     });
 
+    // Resumen específico de Activos del Taller (USD + ARS)
+    const assets = items.filter(i => i.category === 'amortizaciones');
+    const assetsSummary = assets.reduce((acc, a) => {
+      acc.count += 1;
+      acc.totalPurchaseUsd += a.effective_purchase_usd || 0;
+      acc.totalSalvageUsd += a.effective_salvage_usd || 0;
+      acc.totalMonthlyAmortizationUsd += a.monthly_amortization_usd || 0;
+      acc.totalMonthlyAmortizationArs += Number(a.monthly_cost) || 0;
+      return acc;
+    }, {
+      count: 0,
+      totalPurchaseUsd: 0,
+      totalSalvageUsd: 0,
+      totalDepreciableUsd: 0,
+      totalMonthlyAmortizationUsd: 0,
+      totalMonthlyAmortizationArs: 0
+    });
+    assetsSummary.totalPurchaseUsd = Math.round(assetsSummary.totalPurchaseUsd * 100) / 100;
+    assetsSummary.totalSalvageUsd = Math.round(assetsSummary.totalSalvageUsd * 100) / 100;
+    assetsSummary.totalDepreciableUsd = Math.round(Math.max(0, assetsSummary.totalPurchaseUsd - assetsSummary.totalSalvageUsd) * 100) / 100;
+    assetsSummary.totalMonthlyAmortizationUsd = Math.round(assetsSummary.totalMonthlyAmortizationUsd * 100) / 100;
+
     // Cálculos de Capacidad Productiva y Tasa de Carga Fabril
     const grossMonthlyHours = workers * dailyHours * monthlyDays;
     const productiveMonthlyHours = Math.round((grossMonthlyHours * (efficiency / 100)) * 10) / 10;
@@ -1335,9 +1415,12 @@ app.get('/api/overhead', async (req, res) => {
 
     res.json({
       items,
+      assets,
       summary: {
         totalMonthlyOverhead,
         byCategory,
+        usdExchangeRate,
+        assetsSummary,
         capacity: {
           workers,
           dailyHours,
@@ -1359,20 +1442,48 @@ app.get('/api/overhead', async (req, res) => {
 
 app.post('/api/overhead', async (req, res) => {
   try {
-    const { category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes } = req.body;
-    let cost = Number(monthly_cost) || 0;
+    const {
+      category,
+      name,
+      monthly_cost,
+      purchase_value,
+      useful_years,
+      salvage_value,
+      purchase_value_usd,
+      salvage_value_usd,
+      amortization_months,
+      currency_mode,
+      notes
+    } = req.body;
 
-    // Si es amortización y vienen los valores de compra y vida útil, calcular costo mensual automático
-    const pv = Number(purchase_value) || 0;
-    const uy = Number(useful_years) || 0;
-    const sv = Number(salvage_value) || 0;
-    if (category === 'amortizaciones' && pv > 0 && uy > 0) {
-      cost = Math.round((pv - sv) / (uy * 12));
+    let cost = Number(monthly_cost) || 0;
+    let pv = Number(purchase_value) || 0;
+    let sv = Number(salvage_value) || 0;
+    let pvUsd = Number(purchase_value_usd) || 0;
+    let svUsd = Number(salvage_value_usd) || 0;
+    let months = Number(amortization_months) || 0;
+    let uy = Number(useful_years) || 0;
+    const isUsd = category === 'amortizaciones' && (currency_mode === 'USD' || pvUsd > 0);
+
+    if (months > 0 && uy <= 0) {
+      uy = Math.round((months / 12) * 100) / 100;
+    } else if (uy > 0 && months <= 0) {
+      months = Math.round(uy * 12);
+    }
+
+    if (category === 'amortizaciones' && isUsd && pvUsd > 0 && months > 0) {
+      const rate = await getUsdExchangeRate();
+      const monthlyUsd = Math.max(0, pvUsd - svUsd) / months;
+      cost = Math.round(monthlyUsd * rate);
+      pv = Math.round(pvUsd * rate);
+      sv = Math.round(svUsd * rate);
+    } else if (category === 'amortizaciones' && pv > 0 && months > 0) {
+      cost = Math.round(Math.max(0, pv - sv) / months);
     }
 
     const result = await runQuery(
-      `INSERT INTO overhead_items (category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      `INSERT INTO overhead_items (category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at, purchase_value_usd, salvage_value_usd, amortization_months, currency_mode)
+       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?)`,
       [
         category || 'otros',
         name,
@@ -1380,9 +1491,15 @@ app.post('/api/overhead', async (req, res) => {
         pv,
         uy,
         sv,
-        notes || ''
+        notes || '',
+        isUsd ? pvUsd : 0,
+        isUsd ? svUsd : 0,
+        months,
+        isUsd ? 'USD' : 'ARS'
       ]
     );
+
+    await recalculateOverheadSettings();
 
     const created = await getQuery("SELECT * FROM overhead_items WHERE id = ?", [result.lastID]);
     res.status(201).json(created);
@@ -1394,19 +1511,48 @@ app.post('/api/overhead', async (req, res) => {
 app.put('/api/overhead/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes } = req.body;
-    let cost = Number(monthly_cost) || 0;
+    const {
+      category,
+      name,
+      monthly_cost,
+      purchase_value,
+      useful_years,
+      salvage_value,
+      purchase_value_usd,
+      salvage_value_usd,
+      amortization_months,
+      currency_mode,
+      notes
+    } = req.body;
 
-    const pv = Number(purchase_value) || 0;
-    const uy = Number(useful_years) || 0;
-    const sv = Number(salvage_value) || 0;
-    if (category === 'amortizaciones' && pv > 0 && uy > 0) {
-      cost = Math.round((pv - sv) / (uy * 12));
+    let cost = Number(monthly_cost) || 0;
+    let pv = Number(purchase_value) || 0;
+    let sv = Number(salvage_value) || 0;
+    let pvUsd = Number(purchase_value_usd) || 0;
+    let svUsd = Number(salvage_value_usd) || 0;
+    let months = Number(amortization_months) || 0;
+    let uy = Number(useful_years) || 0;
+    const isUsd = category === 'amortizaciones' && (currency_mode === 'USD' || pvUsd > 0);
+
+    if (months > 0) {
+      uy = Math.round((months / 12) * 100) / 100;
+    } else if (uy > 0) {
+      months = Math.round(uy * 12);
+    }
+
+    if (category === 'amortizaciones' && isUsd && pvUsd > 0 && months > 0) {
+      const rate = await getUsdExchangeRate();
+      const monthlyUsd = Math.max(0, pvUsd - svUsd) / months;
+      cost = Math.round(monthlyUsd * rate);
+      pv = Math.round(pvUsd * rate);
+      sv = Math.round(svUsd * rate);
+    } else if (category === 'amortizaciones' && pv > 0 && months > 0) {
+      cost = Math.round(Math.max(0, pv - sv) / months);
     }
 
     await runQuery(
       `UPDATE overhead_items 
-       SET category = ?, name = ?, monthly_cost = ?, purchase_value = ?, useful_years = ?, salvage_value = ?, notes = ?
+       SET category = ?, name = ?, monthly_cost = ?, purchase_value = ?, useful_years = ?, salvage_value = ?, notes = ?, purchase_value_usd = ?, salvage_value_usd = ?, amortization_months = ?, currency_mode = ?
        WHERE id = ?`,
       [
         category,
@@ -1416,9 +1562,15 @@ app.put('/api/overhead/:id', async (req, res) => {
         uy,
         sv,
         notes || '',
+        isUsd ? pvUsd : 0,
+        isUsd ? svUsd : 0,
+        months,
+        isUsd ? 'USD' : 'ARS',
         id
       ]
     );
+
+    await recalculateOverheadSettings();
 
     const updated = await getQuery("SELECT * FROM overhead_items WHERE id = ?", [id]);
     res.json(updated);
@@ -1430,7 +1582,55 @@ app.put('/api/overhead/:id', async (req, res) => {
 app.delete('/api/overhead/:id', async (req, res) => {
   try {
     await runQuery("DELETE FROM overhead_items WHERE id = ?", [req.params.id]);
+    await recalculateOverheadSettings();
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Actualizar cotización del dólar (USD) y recalcular automáticamente las amortizaciones en USD
+app.post('/api/overhead/usd-rate', async (req, res) => {
+  try {
+    const rate = Number(req.body?.usd_exchange_rate);
+    if (!rate || rate <= 0) {
+      return res.status(400).json({ error: 'Ingresá una cotización de dólar válida mayor a 0' });
+    }
+
+    await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('usd_exchange_rate', ?)", [String(rate)]);
+
+    const usdAssets = await allQuery(
+      "SELECT * FROM overhead_items WHERE category = 'amortizaciones' AND (currency_mode = 'USD' OR purchase_value_usd > 0)"
+    );
+
+    for (const asset of usdAssets) {
+      const pvUsd = Number(asset.purchase_value_usd) || 0;
+      const svUsd = Number(asset.salvage_value_usd) || 0;
+      const months = Number(asset.amortization_months) > 0
+        ? Number(asset.amortization_months)
+        : (Number(asset.useful_years) > 0 ? Math.round(Number(asset.useful_years) * 12) : 0);
+
+      if (pvUsd > 0 && months > 0) {
+        const monthlyUsd = Math.max(0, pvUsd - svUsd) / months;
+        const monthlyArs = Math.round(monthlyUsd * rate);
+        const pvArs = Math.round(pvUsd * rate);
+        const svArs = Math.round(svUsd * rate);
+
+        await runQuery(
+          `UPDATE overhead_items SET monthly_cost = ?, purchase_value = ?, salvage_value = ?, currency_mode = 'USD' WHERE id = ?`,
+          [monthlyArs, pvArs, svArs, asset.id]
+        );
+      }
+    }
+
+    const recalc = await recalculateOverheadSettings();
+
+    res.json({
+      success: true,
+      usdExchangeRate: rate,
+      updatedAssetsCount: usdAssets.length,
+      ...recalc
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
