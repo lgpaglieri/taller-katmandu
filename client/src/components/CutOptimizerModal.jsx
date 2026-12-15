@@ -16,6 +16,7 @@ import {
   Unlock
 } from 'lucide-react';
 import { optimizeCutlist } from '../utils/cutOptimizer';
+import { escapeHtml } from '../utils/formatters';
 
 const PIECE_COLORS = [
   '#f59e0b', '#3b82f6', '#10b981', '#8b5cf6', '#ec4899', 
@@ -164,7 +165,7 @@ export default function CutOptimizerModal({
                 dominant-baseline="middle"
                 font-family="sans-serif"
               >
-                #${idx + 1} - ${p.name}
+                #${idx + 1} - ${escapeHtml(p.name)}
               </text>
               <text
                 x="${p.x + p.placedWidth / 2}"
@@ -230,15 +231,15 @@ export default function CutOptimizerModal({
       const tableRows = sheet.placedPieces.map((p, idx) => `
         <tr style="border-bottom: 1px solid #000000;">
           <td style="padding: 2px 4px; text-align: center; font-weight: bold; border-right: 1px solid #000000; width: 28px;">#${idx + 1}</td>
-          <td style="padding: 2px 6px; font-weight: bold; border-right: 1px solid #000000;">${p.name}</td>
-          <td style="padding: 2px 6px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000000; width: 60px;">${p.length} mm</td>
-          <td style="padding: 2px 6px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000000; width: 60px;">${p.width} mm</td>
+          <td style="padding: 2px 6px; font-weight: bold; border-right: 1px solid #000000;">${escapeHtml(p.name)}</td>
+          <td style="padding: 2px 6px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000000; width: 60px;">${Number(p.length) || 0} mm</td>
+          <td style="padding: 2px 6px; text-align: right; font-family: monospace; font-weight: bold; border-right: 1px solid #000000; width: 60px;">${Number(p.width) || 0} mm</td>
           <td style="padding: 2px 4px; text-align: center; border-right: 1px solid #000000; width: 70px;">${p.isRotated ? 'Rotada 90°' : 'Directa'}</td>
           <td style="padding: 2px 6px; font-size: 8.5px; border-right: 1px solid #000000;">
-            ${p.edge_L1 && p.edge_L1 !== 'No' ? `L1:${p.edge_L1} ` : ''}
-            ${p.edge_L2 && p.edge_L2 !== 'No' ? `L2:${p.edge_L2} ` : ''}
-            ${p.edge_W1 && p.edge_W1 !== 'No' ? `A1:${p.edge_W1} ` : ''}
-            ${p.edge_W2 && p.edge_W2 !== 'No' ? `A2:${p.edge_W2}` : ''}
+            ${p.edge_L1 && p.edge_L1 !== 'No' ? `L1:${escapeHtml(p.edge_L1)} ` : ''}
+            ${p.edge_L2 && p.edge_L2 !== 'No' ? `L2:${escapeHtml(p.edge_L2)} ` : ''}
+            ${p.edge_W1 && p.edge_W1 !== 'No' ? `A1:${escapeHtml(p.edge_W1)} ` : ''}
+            ${p.edge_W2 && p.edge_W2 !== 'No' ? `A2:${escapeHtml(p.edge_W2)}` : ''}
             ${(!p.edge_L1 || p.edge_L1 === 'No') && (!p.edge_L2 || p.edge_L2 === 'No') && (!p.edge_W1 || p.edge_W1 === 'No') && (!p.edge_W2 || p.edge_W2 === 'No') ? '-' : ''}
           </td>
           <td style="padding: 2px 4px; text-align: center; width: 36px;">
@@ -253,19 +254,19 @@ export default function CutOptimizerModal({
           <!-- Encabezado compacto -->
           <div style="border-bottom: 2px solid #000000; padding-bottom: 3px; margin-bottom: 5px; display: flex; justify-content: space-between; align-items: flex-end;">
             <div style="display: flex; align-items: center; gap: 8px;">
-              <img src="${window.location.origin}/logo-kmnd-mark.png" alt="KMND" style="width: 30px; height: 30px; object-fit: contain;" />
+              <img src="${escapeHtml(window.location.origin)}/logo-kmnd-mark.png" alt="KMND" style="width: 30px; height: 30px; object-fit: contain;" />
               <div>
                 <span style="font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; display: block;">
                   TALLER KATMANDÚ (KMND) • MAPA DE CORTE EN BANCO / SIERRA
                 </span>
                 <span style="font-size: 11px; font-weight: 800; text-transform: uppercase;">
-                  Mueble / Trabajo: ${furnitureTitle || 'Producción de Taller'}
+                  Mueble / Trabajo: ${escapeHtml(furnitureTitle || 'Producción de Taller')}
                 </span>
               </div>
             </div>
             <div style="text-align: right;">
               <span style="font-size: 12px; font-weight: 900; border: 2px solid #000000; padding: 1px 6px; display: inline-block;">
-                PLACA ${sheet.index} DE ${result.sheetCount} • ${(sheet.material || 'Melamina').toUpperCase()}
+                PLACA ${sheet.index} DE ${result.sheetCount} • ${escapeHtml((sheet.material || 'Melamina').toUpperCase())}
               </span>
               <div style="font-size: 9px; font-weight: bold; margin-top: 2px;">
                 Medidas: ${sheetWidth} x ${sheetHeight} mm • Refilado: ${trimMargin} mm • Disco: ${kerf} mm • Aprovechamiento: ${sheet.usedPercentage}%
@@ -320,7 +321,7 @@ export default function CutOptimizerModal({
       <html lang="es">
         <head>
           <meta charset="utf-8" />
-          <title>Mapa de Corte 2D - ${furnitureTitle || 'Taller Katmandú'}</title>
+          <title>Mapa de Corte 2D - ${escapeHtml(furnitureTitle || 'Taller Katmandú')}</title>
           <style>
             @page {
               size: A4 landscape;

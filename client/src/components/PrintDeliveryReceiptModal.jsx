@@ -1,6 +1,6 @@
 import React from 'react';
 import { Printer, X, FileCheck, Scissors } from 'lucide-react';
-import { formatCurrency, formatDate } from '../utils/formatters';
+import { formatCurrency, formatDate, escapeHtml } from '../utils/formatters';
 
 export default function PrintDeliveryReceiptModal({ 
   order, 
@@ -48,7 +48,7 @@ export default function PrintDeliveryReceiptModal({
       <html lang="es">
         <head>
           <meta charset="utf-8" />
-          <title>Remito de Entrega - Orden ${order.order_number}</title>
+          <title>Remito de Entrega - Orden ${escapeHtml(order.order_number)}</title>
           ${stylesHtml}
           <style>
             @page {

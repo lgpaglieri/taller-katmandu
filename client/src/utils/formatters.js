@@ -1,5 +1,14 @@
 // Formateadores y utilidades para Taller Katmandú
 
+export function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function formatCurrency(amount, symbol = '$') {
   if (amount === undefined || amount === null || isNaN(amount)) return `${symbol} 0`;
   const num = Math.round(Number(amount));

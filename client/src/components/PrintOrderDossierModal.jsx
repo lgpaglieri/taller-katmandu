@@ -4,7 +4,7 @@ import {
   X, 
   FolderArchive 
 } from 'lucide-react';
-import { formatCurrency, formatDate, ORDER_STATUSES, PAYMENT_METHODS } from '../utils/formatters';
+import { formatCurrency, formatDate, ORDER_STATUSES, PAYMENT_METHODS, escapeHtml } from '../utils/formatters';
 
 export default function PrintOrderDossierModal({ 
   order, 
@@ -91,7 +91,7 @@ export default function PrintOrderDossierModal({
       <html lang="es">
         <head>
           <meta charset="utf-8" />
-          <title>Hoja de Taller - Orden ${order.order_number}</title>
+          <title>Hoja de Taller - Orden ${escapeHtml(order.order_number)}</title>
           ${stylesHtml}
           <style>
             @page {

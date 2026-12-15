@@ -19,14 +19,141 @@ const {
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(cors({ origin: true, credentials: true }));
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // ==========================================
-// 0. AUTENTICACIÓN Y SEGURIDAD (RAILWAY / ONLINE)
+// 0. ENDURECIMIENTO HTTP, CORS ESTRICTO, CSRF Y RATE LIMITING
+// ==========================================
+const ALLOWED_UPLOAD_EXTS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.dwg', '.dxf']);
+const ALLOWED_UPLOAD_MIMES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/acad',
+  'application/dxf',
+  'image/vnd.dwg',
+  'image/vnd.dxf',
+  'application/octet-stream' // algunos navegadores envían .dwg/.dxf así (validado además por extensión)
+]);
+
+function getAllowedOrigins() {
+  const origins = new Set();
+  if (process.env.RAILWAY_PUBLIC_DOMAIN) {
+    origins.add(`https://${process.env.RAILWAY_PUBLIC_DOMAIN}`);
+  }
+  if (process.env.ALLOWED_ORIGINS) {
+    process.env.ALLOWED_ORIGINS.split(',').forEach(o => {
+      const trimmed = o.trim();
+      if (trimmed) origins.add(trimmed);
+    });
+  }
+  if (!IS_PRODUCTION) {
+    origins.add('http://localhost:5173');
+    origins.add('http://localhost:3001');
+    origins.add('http://127.0.0.1:5173');
+    origins.add('http://127.0.0.1:3001');
+  }
+  return origins;
+}
+
+// Cabeceras de seguridad HTTP (equivalente a Helmet sin dependencias extra)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  if (isHttps) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+  );
+  next();
+});
+
+// CORS estricto por lista blanca (nunca refleja orígenes externos arbitrarios)
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true); // same-origin / curl / Electron / servidor
+    const allowed = getAllowedOrigins();
+    if (allowed.has(origin)) return callback(null, true);
+    return callback(null, false);
+  },
+  credentials: true
+}));
+
+// Límites diferenciados de payload JSON (protección anti-DoS)
+const standardJsonParser = express.json({ limit: '2mb' });
+const largeJsonParser = express.json({ limit: '25mb' });
+app.use((req, res, next) => {
+  if (req.path === '/api/restore' || req.path === '/api/uploads/restore-file') {
+    return largeJsonParser(req, res, next);
+  }
+  return standardJsonParser(req, res, next);
+});
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+// Rate limiter general de API (300 req/min por IP, con limpieza automática)
+const apiRateMap = new Map();
+function apiRateLimiter(req, res, next) {
+  if (req.path === '/health') return next();
+  const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  if (apiRateMap.size > 10000) apiRateMap.clear();
+  let entry = apiRateMap.get(clientIp);
+  if (!entry || entry.resetAt <= now) {
+    entry = { count: 1, resetAt: now + 60 * 1000 };
+    apiRateMap.set(clientIp, entry);
+  } else {
+    entry.count += 1;
+  }
+  if (entry.count > 300) {
+    return res.status(429).json({ error: 'Demasiadas solicitudes. Esperá un momento e intentá nuevamente.' });
+  }
+  next();
+}
+app.use('/api', apiRateLimiter);
+
+// Protección CSRF por validación estricta de Origin / Referer en mutaciones
+function verifySameOrigin(req, res, next) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const host = (req.headers.host || '').toLowerCase();
+  const origin = req.headers.origin;
+  const referer = req.headers.referer;
+  const allowed = getAllowedOrigins();
+
+  const isHostAllowed = (urlStr) => {
+    try {
+      const parsed = new URL(urlStr);
+      if (parsed.host.toLowerCase() === host) return true;
+      if (allowed.has(parsed.origin)) return true;
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
+  if (origin && !isHostAllowed(origin)) {
+    return res.status(403).json({ error: 'Solicitud bloqueada por protección CSRF (origen no autorizado).' });
+  }
+  if (!origin && referer && !isHostAllowed(referer)) {
+    return res.status(403).json({ error: 'Solicitud bloqueada por protección CSRF (referente no autorizado).' });
+  }
+  next();
+}
+app.use('/api', verifySameOrigin);
+
+// ==========================================
+// 0.1 AUTENTICACIÓN Y SEGURIDAD (RAILWAY / ONLINE)
 // ==========================================
 const AUTH_USER = (process.env.AUTH_USER || 'katmandu').trim();
 const AUTH_PASSWORD = process.env.AUTH_PASSWORD || '';
@@ -34,7 +161,18 @@ const AUTH_ENABLED = Boolean(AUTH_PASSWORD);
 const AUTH_SECRET = process.env.AUTH_SECRET || crypto.createHash('sha256').update(`tk:${AUTH_USER}:${AUTH_PASSWORD}`).digest('hex');
 const SESSION_COOKIE = 'tk_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 días
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000; // 15 minutos
 const loginAttempts = new Map();
+
+function pruneExpiredLoginAttempts(now) {
+  if (loginAttempts.size > 5000) {
+    for (const [k, v] of loginAttempts.entries()) {
+      if (v.resetAt <= now) loginAttempts.delete(k);
+    }
+    if (loginAttempts.size > 5000) loginAttempts.clear();
+  }
+}
 
 function timingSafeEqualStr(a, b) {
   const hashA = crypto.createHash('sha256').update(String(a)).digest();
@@ -124,10 +262,12 @@ app.post('/api/auth/login', (req, res) => {
 
   const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
   const now = Date.now();
+  pruneExpiredLoginAttempts(now);
   const entry = loginAttempts.get(clientIp);
-  if (entry && entry.resetAt > now && entry.count >= 15) {
+  if (entry && entry.resetAt > now && entry.count >= MAX_LOGIN_ATTEMPTS) {
+    const waitMin = Math.max(1, Math.ceil((entry.resetAt - now) / 60000));
     return res.status(429).json({
-      error: 'Demasiados intentos fallidos. Esperá unos minutos antes de volver a intentar.'
+      error: `Demasiados intentos fallidos. Esperá ${waitMin} minuto(s) antes de volver a intentar.`
     });
   }
 
@@ -139,7 +279,7 @@ app.post('/api/auth/login', (req, res) => {
 
   if (!userOk || !passOk) {
     const nextCount = entry && entry.resetAt > now ? entry.count + 1 : 1;
-    loginAttempts.set(clientIp, { count: nextCount, resetAt: now + 15 * 60 * 1000 });
+    loginAttempts.set(clientIp, { count: nextCount, resetAt: now + LOGIN_LOCK_MS });
     return res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
   }
 
@@ -175,11 +315,19 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ success: true });
 });
 
-// Proteger todas las rutas de API y archivos subidos
+// Proteger todas las rutas de API y archivos subidos (con sandbox anti-XSS)
 app.use('/api', requireAuth);
-app.use('/uploads', requireAuth, express.static(uploadsDir));
+app.use('/uploads', requireAuth, (req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+  const ext = path.extname(req.path || '').toLowerCase();
+  if (ext === '.dwg' || ext === '.dxf') {
+    res.setHeader('Content-Disposition', 'attachment');
+  }
+  next();
+}, express.static(uploadsDir, { dotfiles: 'deny', index: false }));
 
-// Multer storage configuration
+// Multer storage configuration con validación estricta de tipo de archivo
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     let dest = blueprintsDir;
@@ -189,15 +337,25 @@ const storage = multer.diskStorage({
   },
   filename: function (req, file, cb) {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e6);
-    const ext = path.extname(file.originalname);
-    const cleanName = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const ext = path.extname(file.originalname).toLowerCase();
+    const cleanName = path.basename(file.originalname, path.extname(file.originalname)).replace(/[^a-zA-Z0-9_-]/g, '_');
     cb(null, `${cleanName}_${uniqueSuffix}${ext}`);
   }
 });
 
 const upload = multer({
   storage: storage,
-  limits: { fileSize: 50 * 1024 * 1024 } // 50MB
+  limits: { fileSize: 20 * 1024 * 1024, files: 1 }, // 20MB máx por archivo
+  fileFilter: function (req, file, cb) {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = (file.mimetype || '').toLowerCase();
+    if (!ALLOWED_UPLOAD_EXTS.has(ext) || !ALLOWED_UPLOAD_MIMES.has(mime)) {
+      const err = new Error('Tipo de archivo no permitido. Solo se aceptan PDF, PNG, JPG, WEBP, DWG o DXF.');
+      err.statusCode = 400;
+      return cb(err);
+    }
+    cb(null, true);
+  }
 });
 
 // ==========================================
@@ -306,8 +464,9 @@ app.post('/api/uploads/restore-file', (req, res) => {
     if (!filename || !base64) return res.status(400).json({ error: 'Faltan datos del archivo' });
 
     const safeName = path.basename(String(filename));
-    if (!safeName || safeName === '.' || safeName === '..') {
-      return res.status(400).json({ error: 'Nombre de archivo inválido' });
+    const ext = path.extname(safeName).toLowerCase();
+    if (!safeName || safeName === '.' || safeName === '..' || !ALLOWED_UPLOAD_EXTS.has(ext)) {
+      return res.status(400).json({ error: 'Nombre o tipo de archivo no permitido.' });
     }
 
     const buffer = Buffer.from(base64, 'base64');
@@ -456,9 +615,17 @@ app.post('/api/restore', async (req, res) => {
   }
 });
 
-// Vaciar por completo la base de datos operativa y archivos subidos (dejando el sistema limpio listo para producción)
+// Vaciar por completo la base de datos operativa y archivos subidos (requiere confirmación explícita y contraseña)
 app.post('/api/db/clear', async (req, res) => {
   try {
+    const { confirm, password } = req.body || {};
+    if (confirm !== 'VACIAR_BASE_DE_DATOS') {
+      return res.status(400).json({ error: 'Confirmación inválida para vaciar la base de datos.' });
+    }
+    if (AUTH_ENABLED && !timingSafeEqualStr(String(password || ''), AUTH_PASSWORD)) {
+      return res.status(403).json({ error: 'Contraseña incorrecta para confirmar el vaciado.' });
+    }
+
     await runQuery("PRAGMA foreign_keys = OFF");
     await runQuery("BEGIN TRANSACTION");
 
@@ -2247,6 +2414,20 @@ app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// Manejador global de errores (oculta detalles internos en producción y devuelve JSON limpio en rechazos de multer/JSON)
+app.use((err, req, res, next) => {
+  if (!err) return next();
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ error: `Error al subir archivo: ${err.message}` });
+  }
+  const status = err.statusCode || err.status || 500;
+  if (status >= 500) {
+    console.error('[Server Error]', err);
+    return res.status(500).json({ error: IS_PRODUCTION ? 'Error interno del servidor.' : err.message });
+  }
+  return res.status(status).json({ error: err.message || 'Solicitud inválida.' });
 });
 
 // Serve frontend in production
