@@ -18,11 +18,13 @@ import {
   PinOff, 
   ChevronRight,
   Sparkles,
-  Factory
+  Factory,
+  LogOut,
+  User
 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 
-export default function Navbar({ activeTab, setActiveTab, summary, settings, darkMode, toggleDarkMode }) {
+export default function Navbar({ activeTab, setActiveTab, summary, settings, darkMode, toggleDarkMode, authRequired, authUser, onLogout }) {
   const currency = settings?.currency_symbol || '$';
 
   // Control de menú lateral auto-ocultable
@@ -246,8 +248,8 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
           </div>
         </div>
 
-        {/* Pie del Menú: Botón Tema */}
-        <div className="p-3 border-t border-slate-800 bg-slate-950 flex items-center justify-between">
+        {/* Pie del Menú: Botón Tema y Cerrar Sesión */}
+        <div className="p-3 border-t border-slate-800 bg-slate-950 space-y-2">
           <button
             onClick={toggleDarkMode}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold cursor-pointer transition-colors shadow-xs"
@@ -264,6 +266,17 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
               </>
             )}
           </button>
+
+          {authRequired && onLogout && (
+            <button
+              onClick={onLogout}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 text-rose-200 border border-rose-800/60 text-xs font-semibold cursor-pointer transition-colors"
+              title="Cerrar sesión actual"
+            >
+              <LogOut className="w-3.5 h-3.5 text-rose-400" />
+              <span>Cerrar Sesión ({authUser || 'katmandu'})</span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -348,6 +361,17 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
                   </>
                 )}
               </button>
+
+              {authRequired && onLogout && (
+                <button
+                  onClick={onLogout}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-900/70 text-slate-200 hover:text-rose-200 border border-slate-700 hover:border-rose-600/60 transition-colors text-xs font-semibold cursor-pointer shadow-xs"
+                  title={`Cerrar sesión (${authUser || 'katmandu'})`}
+                >
+                  <LogOut className="w-3.5 h-3.5 text-rose-400" />
+                  <span className="hidden sm:inline text-xs">Salir</span>
+                </button>
+              )}
             </div>
 
           </div>

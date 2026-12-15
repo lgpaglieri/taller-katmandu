@@ -16,6 +16,7 @@ import PrintQuoteModal from './components/PrintQuoteModal';
 import PrintCutlistModal from './components/PrintCutlistModal';
 import PrintOrderDossierModal from './components/PrintOrderDossierModal';
 import PrintDeliveryReceiptModal from './components/PrintDeliveryReceiptModal';
+import LoginScreen from './components/LoginScreen';
 import { api } from './services/api';
 import { Hammer, Loader2, AlertCircle } from 'lucide-react';
 
@@ -23,6 +24,12 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  // Estado de Autenticación
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authUser, setAuthUser] = useState(null);
 
   // Tema Claro / Oscuro con persistencia
   const [darkMode, setDarkMode] = useState(() => {
@@ -97,8 +104,58 @@ export default function App() {
   };
 
   useEffect(() => {
-    loadAllData();
+    let mounted = true;
+    const checkAuthAndLoad = async () => {
+      try {
+        const status = await api.getAuthStatus();
+        if (!mounted) return;
+        setAuthRequired(Boolean(status.authRequired));
+        setAuthenticated(Boolean(status.authenticated));
+        setAuthUser(status.user || null);
+        setAuthChecked(true);
+        if (!status.authRequired || status.authenticated) {
+          await loadAllData();
+        } else {
+          setLoading(false);
+        }
+      } catch (err) {
+        console.error('Error al verificar sesión:', err);
+        if (!mounted) return;
+        setAuthChecked(true);
+        await loadAllData();
+      }
+    };
+
+    checkAuthAndLoad();
+
+    const handleUnauthorized = () => {
+      setAuthRequired(true);
+      setAuthenticated(false);
+      setAuthUser(null);
+    };
+    window.addEventListener('tk-unauthorized', handleUnauthorized);
+    return () => {
+      mounted = false;
+      window.removeEventListener('tk-unauthorized', handleUnauthorized);
+    };
   }, []);
+
+  const handleLoginSuccess = async (username) => {
+    setAuthenticated(true);
+    setAuthUser(username);
+    setLoading(true);
+    await loadAllData();
+  };
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch (err) {
+      console.warn('Error al cerrar sesión:', err);
+    }
+    setAuthenticated(false);
+    setAuthUser(null);
+  };
 
   // Handlers para abrir modales
   const handleOpenNewOrder = (product = null) => {
@@ -138,6 +195,10 @@ export default function App() {
     );
   }
 
+  if (authChecked && authRequired && !authenticated) {
+    return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+  }
+
   return (
     <div className="min-h-screen bg-slate-100/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200">
       
@@ -151,6 +212,9 @@ export default function App() {
         settings={settings}
         darkMode={darkMode}
         toggleDarkMode={toggleDarkMode}
+        authRequired={authRequired}
+        authUser={authUser}
+        onLogout={handleLogout}
       />
 
       {/* Contenedor Principal */}

@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const multer = require('multer');
 const {
   db,
@@ -19,12 +20,164 @@ const {
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-app.use(cors());
+app.set('trust proxy', 1);
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Static uploads directory
-app.use('/uploads', express.static(uploadsDir));
+// ==========================================
+// 0. AUTENTICACIÓN Y SEGURIDAD (RAILWAY / ONLINE)
+// ==========================================
+const AUTH_USER = (process.env.AUTH_USER || 'katmandu').trim();
+const AUTH_PASSWORD = process.env.AUTH_PASSWORD || '';
+const AUTH_ENABLED = Boolean(AUTH_PASSWORD);
+const AUTH_SECRET = process.env.AUTH_SECRET || crypto.createHash('sha256').update(`tk:${AUTH_USER}:${AUTH_PASSWORD}`).digest('hex');
+const SESSION_COOKIE = 'tk_session';
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 días
+const loginAttempts = new Map();
+
+function timingSafeEqualStr(a, b) {
+  const hashA = crypto.createHash('sha256').update(String(a)).digest();
+  const hashB = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function parseCookies(req) {
+  const header = req.headers.cookie || '';
+  const result = {};
+  header.split(';').forEach(pair => {
+    const idx = pair.indexOf('=');
+    if (idx > -1) {
+      const key = pair.slice(0, idx).trim();
+      const val = pair.slice(idx + 1).trim();
+      if (key) result[key] = decodeURIComponent(val);
+    }
+  });
+  return result;
+}
+
+function createSessionToken(username) {
+  const payload = Buffer.from(JSON.stringify({
+    u: username,
+    exp: Date.now() + SESSION_TTL_MS
+  })).toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest('base64url');
+  if (!timingSafeEqualStr(sig, expectedSig)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!data || !data.exp || data.exp < Date.now()) return null;
+    if (!data.u || data.u.toLowerCase() !== AUTH_USER.toLowerCase()) return null;
+    return data.u;
+  } catch {
+    return null;
+  }
+}
+
+function getAuthenticatedUser(req) {
+  if (!AUTH_ENABLED) return 'local';
+  const cookies = parseCookies(req);
+  return verifySessionToken(cookies[SESSION_COOKIE]);
+}
+
+function requireAuth(req, res, next) {
+  if (!AUTH_ENABLED) return next();
+  const user = getAuthenticatedUser(req);
+  if (!user) {
+    return res.status(401).json({
+      error: 'Sesión no iniciada o expirada. Iniciá sesión para continuar.',
+      code: 'UNAUTHORIZED'
+    });
+  }
+  req.authUser = user;
+  next();
+}
+
+// Healthcheck público para Railway / monitoreo
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// Estado de autenticación
+app.get('/api/auth/status', (req, res) => {
+  const user = getAuthenticatedUser(req);
+  res.json({
+    authRequired: AUTH_ENABLED,
+    authenticated: !AUTH_ENABLED || Boolean(user),
+    user: user || null
+  });
+});
+
+// Inicio de sesión
+app.post('/api/auth/login', (req, res) => {
+  if (!AUTH_ENABLED) {
+    return res.json({ success: true, user: 'local', authRequired: false });
+  }
+
+  const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const entry = loginAttempts.get(clientIp);
+  if (entry && entry.resetAt > now && entry.count >= 15) {
+    return res.status(429).json({
+      error: 'Demasiados intentos fallidos. Esperá unos minutos antes de volver a intentar.'
+    });
+  }
+
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '');
+
+  const userOk = timingSafeEqualStr(username.toLowerCase(), AUTH_USER.toLowerCase());
+  const passOk = timingSafeEqualStr(password, AUTH_PASSWORD);
+
+  if (!userOk || !passOk) {
+    const nextCount = entry && entry.resetAt > now ? entry.count + 1 : 1;
+    loginAttempts.set(clientIp, { count: nextCount, resetAt: now + 15 * 60 * 1000 });
+    return res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
+  }
+
+  loginAttempts.delete(clientIp);
+
+  const token = createSessionToken(AUTH_USER);
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const cookieParts = [
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`
+  ];
+  if (isHttps) cookieParts.push('Secure');
+
+  res.setHeader('Set-Cookie', cookieParts.join('; '));
+  res.json({ success: true, user: AUTH_USER });
+});
+
+// Cierre de sesión
+app.post('/api/auth/logout', (req, res) => {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const cookieParts = [
+    `${SESSION_COOKIE}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0'
+  ];
+  if (isHttps) cookieParts.push('Secure');
+  res.setHeader('Set-Cookie', cookieParts.join('; '));
+  res.json({ success: true });
+});
+
+// Proteger todas las rutas de API y archivos subidos
+app.use('/api', requireAuth);
+app.use('/uploads', requireAuth, express.static(uploadsDir));
 
 // Multer storage configuration
 const storage = multer.diskStorage({
@@ -48,7 +201,7 @@ const upload = multer({
 });
 
 // ==========================================
-// 1. CONFIGURACIÓN Y AJUSTES
+// 1. CONFIGURACIÓN, BASE DE DATOS ONLINE Y BACKUP
 // ==========================================
 app.get('/api/settings', async (req, res) => {
   try {
@@ -76,7 +229,96 @@ app.put('/api/settings', async (req, res) => {
   }
 });
 
-// Backup completo de la base de datos a JSON
+// Información en tiempo real de la base de datos online
+app.get('/api/db/info', async (req, res) => {
+  try {
+    const tables = ['settings', 'materials', 'products', 'orders', 'transactions', 'quotes', 'purchases', 'overhead_items'];
+    const counts = {};
+    for (const table of tables) {
+      const row = await getQuery(`SELECT COUNT(*) as count FROM ${table}`);
+      counts[table] = row ? row.count : 0;
+    }
+
+    const dbFilePath = path.join(dataDir, 'taller_katmandu.db');
+    let dbSizeBytes = 0;
+    let lastModified = null;
+    if (fs.existsSync(dbFilePath)) {
+      const stat = fs.statSync(dbFilePath);
+      dbSizeBytes = stat.size;
+      lastModified = stat.mtime.toISOString();
+    }
+
+    const countFiles = (dir) => {
+      try {
+        return fs.existsSync(dir)
+          ? fs.readdirSync(dir).filter(f => !f.startsWith('.')).length
+          : 0;
+      } catch {
+        return 0;
+      }
+    };
+
+    const uploads = {
+      blueprints: countFiles(blueprintsDir),
+      photos: countFiles(photosDir),
+      receipts: countFiles(receiptsDir)
+    };
+
+    res.json({
+      storageDir: dataDir,
+      isCloudVolume: Boolean(process.env.RAILWAY_VOLUME_MOUNT_PATH),
+      environment: process.env.RAILWAY_ENVIRONMENT_NAME || process.env.NODE_ENV || 'local',
+      dbSizeBytes,
+      lastModified,
+      counts,
+      uploads,
+      totalUploads: uploads.blueprints + uploads.photos + uploads.receipts
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Descarga directa del archivo SQLite (.db)
+app.get('/api/db/download-sqlite', (req, res) => {
+  try {
+    const dbFilePath = path.join(dataDir, 'taller_katmandu.db');
+    if (!fs.existsSync(dbFilePath)) {
+      return res.status(404).json({ error: 'Archivo de base de datos no encontrado' });
+    }
+    res.download(dbFilePath, `taller_katmandu_${new Date().toISOString().slice(0, 10)}.db`);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Restaurar archivos adjuntos (planos/fotos/recibos) durante migración
+app.post('/api/uploads/restore-file', (req, res) => {
+  try {
+    const { subfolder, filename, base64 } = req.body || {};
+    const targetDirs = {
+      blueprints: blueprintsDir,
+      photos: photosDir,
+      receipts: receiptsDir
+    };
+    const destDir = targetDirs[subfolder];
+    if (!destDir) return res.status(400).json({ error: 'Subcarpeta inválida' });
+    if (!filename || !base64) return res.status(400).json({ error: 'Faltan datos del archivo' });
+
+    const safeName = path.basename(String(filename));
+    if (!safeName || safeName === '.' || safeName === '..') {
+      return res.status(400).json({ error: 'Nombre de archivo inválido' });
+    }
+
+    const buffer = Buffer.from(base64, 'base64');
+    fs.writeFileSync(path.join(destDir, safeName), buffer);
+    res.json({ success: true, filename: safeName, size: buffer.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Backup completo de la base de datos a JSON (las 8 tablas)
 app.get('/api/backup', async (req, res) => {
   try {
     const settings = await allQuery("SELECT * FROM settings");
@@ -85,12 +327,14 @@ app.get('/api/backup', async (req, res) => {
     const orders = await allQuery("SELECT * FROM orders");
     const transactions = await allQuery("SELECT * FROM transactions");
     const quotes = await allQuery("SELECT * FROM quotes");
+    const purchases = await allQuery("SELECT * FROM purchases");
+    const overhead_items = await allQuery("SELECT * FROM overhead_items");
 
     const backupData = {
-      version: '1.0',
+      version: '2.0',
       timestamp: new Date().toISOString(),
       app: 'Taller Katmandu',
-      data: { settings, materials, products, orders, transactions, quotes }
+      data: { settings, materials, products, orders, transactions, quotes, purchases, overhead_items }
     };
 
     res.setHeader('Content-Disposition', `attachment; filename=backup_taller_katmandu_${Date.now()}.json`);
@@ -101,57 +345,112 @@ app.get('/api/backup', async (req, res) => {
   }
 });
 
-// Restauración de backup JSON
+// Restauración completa y atómica de backup JSON (todas las tablas)
 app.post('/api/restore', async (req, res) => {
   try {
     const { data } = req.body;
     if (!data) return res.status(400).json({ error: 'Formato de backup inválido' });
 
-    if (data.materials) {
-      await runQuery("DELETE FROM materials");
-      for (const m of data.materials) {
-        await runQuery(
-          `INSERT INTO materials (id, code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [m.id, m.code, m.name, m.category, m.unit, m.unit_cost, m.supplier, m.dimensions, m.stock_quantity, m.min_stock, m.notes, m.updated_at]
-        );
+    await runQuery("PRAGMA foreign_keys = OFF");
+    await runQuery("BEGIN TRANSACTION");
+
+    try {
+      if (Array.isArray(data.settings)) {
+        await runQuery("DELETE FROM settings");
+        for (const s of data.settings) {
+          await runQuery(
+            `INSERT INTO settings (key, value) VALUES (?, ?)`,
+            [s.key, s.value]
+          );
+        }
       }
+
+      if (Array.isArray(data.materials)) {
+        await runQuery("DELETE FROM materials");
+        for (const m of data.materials) {
+          await runQuery(
+            `INSERT INTO materials (id, code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [m.id, m.code, m.name, m.category, m.unit, m.unit_cost, m.supplier, m.dimensions, m.stock_quantity, m.min_stock, m.notes, m.updated_at]
+          );
+        }
+      }
+
+      if (Array.isArray(data.products)) {
+        await runQuery("DELETE FROM products");
+        for (const p of data.products) {
+          await runQuery(
+            `INSERT INTO products (id, code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [p.id, p.code, p.name, p.category, p.description, p.dimensions, p.estimated_hours, p.base_cost, p.sale_price, p.images, p.blueprints, p.cutlist, p.fittings, p.created_at, p.updated_at]
+          );
+        }
+      }
+
+      if (Array.isArray(data.orders)) {
+        await runQuery("DELETE FROM orders");
+        for (const o of data.orders) {
+          await runQuery(
+            `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at, rejection_reason, rejected_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at, o.rejection_reason ?? null, o.rejected_at ?? null]
+          );
+        }
+      }
+
+      if (Array.isArray(data.transactions)) {
+        await runQuery("DELETE FROM transactions");
+        for (const t of data.transactions) {
+          await runQuery(
+            `INSERT INTO transactions (id, type, category, amount, date, payment_method, description, order_id, receipt_file, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [t.id, t.type, t.category, t.amount, t.date, t.payment_method, t.description, t.order_id, t.receipt_file, t.created_at]
+          );
+        }
+      }
+
+      if (Array.isArray(data.quotes)) {
+        await runQuery("DELETE FROM quotes");
+        for (const q of data.quotes) {
+          await runQuery(
+            `INSERT INTO quotes (id, quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, created_at, rejection_reason, rejected_at, approved_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [q.id, q.quote_number, q.client_name, q.client_phone, q.client_address, q.project_title, q.date, q.valid_until, q.materials_cost, q.hardware_cost, q.labor_cost, q.overhead_cost, q.total_cost, q.markup_percent, q.subtotal, q.discount_amount, q.final_price, q.status, q.details, q.notes, q.created_at, q.rejection_reason ?? null, q.rejected_at ?? null, q.approved_at ?? null]
+          );
+        }
+      }
+
+      if (Array.isArray(data.purchases)) {
+        await runQuery("DELETE FROM purchases");
+        for (const pu of data.purchases) {
+          await runQuery(
+            `INSERT INTO purchases (id, item_name, category, quantity, unit, estimated_unit_cost, estimated_total, supplier, target_date, priority, status, notes, order_id, created_at, purchased_at, transaction_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [pu.id, pu.item_name, pu.category, pu.quantity, pu.unit, pu.estimated_unit_cost, pu.estimated_total, pu.supplier, pu.target_date, pu.priority, pu.status, pu.notes, pu.order_id, pu.created_at, pu.purchased_at, pu.transaction_id]
+          );
+        }
+      }
+
+      if (Array.isArray(data.overhead_items)) {
+        await runQuery("DELETE FROM overhead_items");
+        for (const oh of data.overhead_items) {
+          await runQuery(
+            `INSERT INTO overhead_items (id, category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [oh.id, oh.category, oh.name, oh.monthly_cost, oh.purchase_value, oh.useful_years, oh.salvage_value, oh.notes, oh.created_at]
+          );
+        }
+      }
+
+      await runQuery("COMMIT");
+    } catch (txErr) {
+      await runQuery("ROLLBACK");
+      throw txErr;
+    } finally {
+      await runQuery("PRAGMA foreign_keys = ON");
     }
 
-    if (data.products) {
-      await runQuery("DELETE FROM products");
-      for (const p of data.products) {
-        await runQuery(
-          `INSERT INTO products (id, code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [p.id, p.code, p.name, p.category, p.description, p.dimensions, p.estimated_hours, p.base_cost, p.sale_price, p.images, p.blueprints, p.cutlist, p.fittings, p.created_at, p.updated_at]
-        );
-      }
-    }
-
-    if (data.orders) {
-      await runQuery("DELETE FROM orders");
-      for (const o of data.orders) {
-        await runQuery(
-          `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at]
-        );
-      }
-    }
-
-    if (data.transactions) {
-      await runQuery("DELETE FROM transactions");
-      for (const t of data.transactions) {
-        await runQuery(
-          `INSERT INTO transactions (id, type, category, amount, date, payment_method, description, order_id, receipt_file, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [t.id, t.type, t.category, t.amount, t.date, t.payment_method, t.description, t.order_id, t.receipt_file, t.created_at]
-        );
-      }
-    }
-
-    res.json({ success: true, message: 'Datos restaurados con éxito' });
+    res.json({ success: true, message: 'Base de datos restaurada por completo con éxito' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1688,11 +1987,6 @@ app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
-});
-
-// Healthcheck para Railway / monitoreo
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
 // Serve frontend in production

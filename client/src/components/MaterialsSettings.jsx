@@ -15,7 +15,11 @@ import {
   Search,
   CheckCircle2,
   Clock,
-  ArrowRight
+  ArrowRight,
+  Database,
+  Cloud,
+  RefreshCw,
+  HardDrive
 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 import { api } from '../services/api';
@@ -89,6 +93,26 @@ export default function MaterialsSettings({
 
   const [savingSettings, setSavingSettings] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
+  const [dbInfo, setDbInfo] = useState(null);
+  const [loadingDbInfo, setLoadingDbInfo] = useState(false);
+
+  const loadDbInfo = async () => {
+    try {
+      setLoadingDbInfo(true);
+      const info = await api.getDbInfo();
+      setDbInfo(info);
+    } catch (err) {
+      console.error('Error al cargar info de DB:', err);
+    } finally {
+      setLoadingDbInfo(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'backup') {
+      loadDbInfo();
+    }
+  }, [activeTab]);
 
   // Filtrar materiales
   const filteredMaterials = materials.filter(m => {
@@ -182,9 +206,14 @@ export default function MaterialsSettings({
     }
   };
 
-  // Descargar Backup
+  // Descargar Backup JSON
   const handleDownloadBackup = () => {
     window.location.href = api.getBackupUrl();
+  };
+
+  // Descargar archivo SQLite directo (.db)
+  const handleDownloadSqlite = () => {
+    window.location.href = api.getSqliteDownloadUrl();
   };
 
   // Restaurar Backup
@@ -244,8 +273,8 @@ export default function MaterialsSettings({
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          <ShieldCheck className="w-4 h-4" />
-          Copia de Seguridad (Backup)
+          <Database className="w-4 h-4" />
+          Base de Datos Online & Backup
         </button>
       </div>
 
@@ -534,26 +563,82 @@ export default function MaterialsSettings({
         </form>
       )}
 
-      {/* PESTAÑA 3: BACKUP Y RESTAURACIÓN */}
+      {/* PESTAÑA 3: BASE DE DATOS ONLINE & BACKUP */}
       {activeTab === 'backup' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6 max-w-2xl">
-          <div className="border-b border-slate-100 pb-4">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-emerald-600" />
-              Copia de Seguridad & Resguardo de Datos
-            </h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Todos tus pedidos, catálogo de muebles, despieces, planos y registros de caja se guardan en tu propia computadora. Podés generar una copia de respaldo en cualquier momento o restaurarla.
-            </p>
+        <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-6 max-w-3xl">
+          <div className="border-b border-slate-100 dark:border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Database className="w-5 h-5 text-amber-600" />
+                Administración de Base de Datos Online & Backups
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Todos tus pedidos, catálogo, despieces, planos, presupuestos y finanzas se administran centralizadamente desde esta base de datos.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadDbInfo}
+              disabled={loadingDbInfo}
+              className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 self-start cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingDbInfo ? 'animate-spin' : ''}`} />
+              Actualizar
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Descargar Backup */}
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
+          {/* Estado de la Base de Datos */}
+          {dbInfo && (
+            <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {dbInfo.isCloudVolume ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 text-[11px] font-black">
+                      <Cloud className="w-3.5 h-3.5" />
+                      Online en Railway (Volumen Persistente)
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 text-[11px] font-black">
+                      <HardDrive className="w-3.5 h-3.5" />
+                      Almacenamiento Local ({dbInfo.environment})
+                    </span>
+                  )}
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                    {dbInfo.storageDir} • {(dbInfo.dbSizeBytes / 1024).toFixed(1)} KB
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
+                  Archivos adjuntos: <b>{dbInfo.totalUploads || 0}</b> ({dbInfo.uploads?.blueprints || 0} planos)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                {[
+                  { label: 'Pedidos', value: dbInfo.counts?.orders ?? 0 },
+                  { label: 'Catálogo', value: dbInfo.counts?.products ?? 0 },
+                  { label: 'Materiales', value: dbInfo.counts?.materials ?? 0 },
+                  { label: 'Mov. de Caja', value: dbInfo.counts?.transactions ?? 0 },
+                  { label: 'Presupuestos', value: dbInfo.counts?.quotes ?? 0 },
+                  { label: 'Compras', value: dbInfo.counts?.purchases ?? 0 },
+                  { label: 'Costos Indirectos', value: dbInfo.counts?.overhead_items ?? 0 },
+                  { label: 'Ajustes', value: dbInfo.counts?.settings ?? 0 }
+                ].map((item) => (
+                  <div key={item.label} className="bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                    <div className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">{item.label}</div>
+                    <div className="text-lg font-black text-slate-800 dark:text-slate-100">{item.value}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* Descargar Backup JSON Completo */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col justify-between space-y-3">
               <div>
-                <h4 className="font-bold text-xs text-slate-800">Exportar Copia de Seguridad</h4>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Descarga un archivo <code>.json</code> con toda la base de datos completa para guardar en un pendrive o carpeta segura.
+                <h4 className="font-bold text-xs text-slate-800 dark:text-slate-100">Exportar Backup (.json)</h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Descarga las 8 tablas completas en formato JSON portable para resguardo o migración.
                 </p>
               </div>
               <button
@@ -562,16 +647,16 @@ export default function MaterialsSettings({
                 className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2 px-3 rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <Download className="w-4 h-4 text-amber-400" />
-                Descargar Copia (.json)
+                Descargar JSON
               </button>
             </div>
 
-            {/* Restaurar Backup */}
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
+            {/* Restaurar Backup JSON */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col justify-between space-y-3">
               <div>
-                <h4 className="font-bold text-xs text-slate-800">Restaurar desde Archivo</h4>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Seleccioná un archivo de respaldo previo para restablecer la base de datos completa.
+                <h4 className="font-bold text-xs text-slate-800 dark:text-slate-100">Restaurar Backup (.json)</h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Importá un respaldo JSON para actualizar o recuperar toda la base de datos online.
                 </p>
               </div>
               <label className="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-2 px-3 rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer text-center">
@@ -584,6 +669,24 @@ export default function MaterialsSettings({
                   className="hidden"
                 />
               </label>
+            </div>
+
+            {/* Descargar SQLite directo */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-col justify-between space-y-3">
+              <div>
+                <h4 className="font-bold text-xs text-slate-800 dark:text-slate-100">Base SQLite Directa (.db)</h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Descarga una copia exacta del archivo <code>taller_katmandu.db</code> alojado en la nube.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDownloadSqlite}
+                className="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-2 px-3 rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                Descargar .db
+              </button>
             </div>
           </div>
         </div>

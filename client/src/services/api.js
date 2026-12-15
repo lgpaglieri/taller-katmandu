@@ -11,6 +11,7 @@ export async function request(endpoint, options = {}) {
   }
 
   const response = await fetch(url, {
+    credentials: 'same-origin',
     ...options,
     headers,
   });
@@ -22,6 +23,9 @@ export async function request(endpoint, options = {}) {
       errorMsg = errorData.error || errorMsg;
     } catch (e) {
       // Ignorar si no es json
+    }
+    if (response.status === 401 && !endpoint.startsWith('/auth/')) {
+      window.dispatchEvent(new CustomEvent('tk-unauthorized'));
     }
     throw new Error(errorMsg);
   }
@@ -35,9 +39,16 @@ export async function request(endpoint, options = {}) {
 }
 
 export const api = {
-  // Configuración & Backup
+  // Autenticación
+  getAuthStatus: () => request('/auth/status'),
+  login: (username, password) => request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
+
+  // Configuración, Base de Datos Online & Backup
   getSettings: () => request('/settings'),
   updateSettings: (data) => request('/settings', { method: 'PUT', body: JSON.stringify(data) }),
+  getDbInfo: () => request('/db/info'),
+  getSqliteDownloadUrl: () => `${BASE_URL}/db/download-sqlite`,
   getBackupUrl: () => `${BASE_URL}/backup`,
   restoreBackup: (data) => request('/restore', { method: 'POST', body: JSON.stringify({ data }) }),
 
