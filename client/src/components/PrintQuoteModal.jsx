@@ -36,7 +36,7 @@ export default function PrintQuoteModal({ quoteData, settings, onClose }) {
         </div>
 
         {/* DOCUMENTO IMPRIMIBLE (Formato A4 formal) */}
-        <div className="p-8 sm:p-12 text-slate-800 space-y-6 bg-white" id="printable-quote">
+        <div className="p-4 sm:p-10 text-slate-800 space-y-6 bg-white" id="printable-quote">
           
           {/* Membrete del Taller */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b-2 border-amber-800/80 gap-4">
@@ -94,7 +94,7 @@ export default function PrintQuoteModal({ quoteData, settings, onClose }) {
               {quoteData.project_title}
             </h2>
 
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="border border-slate-200 rounded-xl overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-100 text-slate-700 font-bold uppercase tracking-wider">
                   <tr>

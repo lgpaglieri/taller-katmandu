@@ -1,0 +1,22 @@
+{
+  "name": "Taller Katmandú (KMND)",
+  "short_name": "Katmandú",
+  "description": "Sistema Integral de Gestión de Carpintería y Muebles a Medida",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#3a4537",
+  "theme_color": "#3a4537",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    }
+  ]
+}

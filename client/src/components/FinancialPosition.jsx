@@ -129,7 +129,7 @@ export default function FinancialPosition({ summary, settings }) {
           </div>
 
           {/* Tarjetas de Saldo Inmediato */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
               <span className="text-[10px] text-slate-400 uppercase font-bold block">Disponible Hoy en Caja</span>
               <span className="text-2xl font-black text-emerald-600 block mt-1">

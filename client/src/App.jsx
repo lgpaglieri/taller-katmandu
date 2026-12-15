@@ -222,7 +222,7 @@ export default function App() {
       />
 
       {/* Contenedor Principal */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-6">
         
         {error && (
           <div className="mb-6 p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-xl text-rose-800 dark:text-rose-300 text-xs flex items-center justify-between">
@@ -341,8 +341,8 @@ export default function App() {
 
       </main>
 
-      {/* Footer Discreto */}
-      <footer className="bg-[#3a4537] text-[#bcbcba] text-xs py-4 border-t border-[#463a2c] no-print mt-auto">
+      {/* Footer Discreto (oculto en iPhone donde está la barra de navegación inferior) */}
+      <footer className="hidden md:block bg-[#3a4537] text-[#bcbcba] text-xs py-4 border-t border-[#463a2c] no-print mt-auto">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <img src="/logo-kmnd-light.png" alt="KMND" className="w-6 h-6 object-contain opacity-90" />

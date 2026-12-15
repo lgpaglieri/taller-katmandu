@@ -50,8 +50,14 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
   const currentItem = navItems.find(i => i.id === activeTab) || navItems[0];
   const CurrentIcon = currentItem.icon;
 
-  // Manejo de eventos de mouse con grace period para auto-ocultado fluido
+  const canHoverDesktop = () =>
+    typeof window !== 'undefined' &&
+    window.innerWidth >= 1024 &&
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+  // Manejo de eventos de mouse solo en escritorio (evita conflictos táctiles en iPhone/iPad)
   const handleMouseEnter = () => {
+    if (!canHoverDesktop()) return;
     if (closeTimerRef.current) {
       clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
@@ -60,11 +66,12 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
   };
 
   const handleMouseLeave = () => {
+    if (!canHoverDesktop()) return;
     if (!isPinned) {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       closeTimerRef.current = setTimeout(() => {
         setIsSidebarOpen(false);
-      }, 220); // 220ms de gracia para evitar cierres bruscos si el cursor roza el borde
+      }, 220);
     }
   };
 
@@ -83,37 +90,56 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
     };
   }, []);
 
-  const isVisible = isSidebarOpen || isPinned;
+  // En móvil/iPad vertical, ignorar isPinned para que el menú nunca bloquee la pantalla
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsDesktop(window.innerWidth >= 1024);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const effectivePinned = isDesktop && isPinned;
+  const isVisible = isSidebarOpen || effectivePinned;
+
+  const mobileBottomItems = [
+    { id: 'dashboard', label: 'Tablero', icon: LayoutDashboard },
+    { id: 'orders', label: 'Pedidos', icon: Kanban },
+    { id: 'catalog', label: 'Catálogo', icon: Layers },
+    { id: 'cashflow', label: 'Caja', icon: WalletCards },
+  ];
 
   return (
     <>
-      {/* 1. ZONA SENSIBLE AL CURSOR EN EL BORDE IZQUIERDO DE LA PANTALLA (Trigger invisible) */}
+      {/* 1. ZONA SENSIBLE AL CURSOR EN EL BORDE IZQUIERDO (Solo escritorio PC) */}
       <div 
         onMouseEnter={handleMouseEnter}
-        className="fixed top-0 left-0 bottom-0 w-3 z-40 cursor-pointer"
+        className="hidden lg:block fixed top-0 left-0 bottom-0 w-3 z-40 cursor-pointer"
         title="Mueve el cursor aquí para desplegar el menú lateral"
       />
 
-      {/* 2. PESTAÑA FLOTANTE DISCRETA EN EL BORDE IZQUIERDO (Guía visual cuando el menú está oculto) */}
+      {/* 2. PESTAÑA FLOTANTE DISCRETA EN EL BORDE IZQUIERDO (Solo escritorio PC) */}
       {!isVisible && (
         <div 
           onMouseEnter={handleMouseEnter}
           onClick={() => setIsSidebarOpen(true)}
-          className="fixed top-24 left-0 z-40 bg-slate-900/90 hover:bg-amber-600 text-amber-400 hover:text-white px-2 py-3 rounded-r-xl shadow-xl border-y border-r border-amber-600/40 cursor-pointer transition-all duration-200 flex flex-col items-center gap-1 group"
+          className="hidden lg:flex fixed top-24 left-0 z-40 bg-[#3a4537]/95 hover:bg-[#6d4023] text-[#f4f3f0] hover:text-white px-2 py-3 rounded-r-xl shadow-xl border-y border-r border-[#bcbcba]/35 cursor-pointer transition-all duration-200 flex-col items-center gap-1 group"
           title="Menú Lateral de Navegación (Pasa el cursor para abrir)"
         >
           <Menu className="w-4 h-4 transition-transform group-hover:scale-110" />
-          <span className="text-[9px] font-black tracking-widest uppercase [writing-mode:vertical-lr] rotate-180 text-amber-300 group-hover:text-white">
+          <span className="text-[9px] font-black tracking-widest uppercase [writing-mode:vertical-lr] rotate-180 text-[#bcbcba] group-hover:text-white">
             Menú
           </span>
         </div>
       )}
 
-      {/* 3. TELÓN DE FONDO (Backdrop suave cuando no está anclado) */}
-      {isSidebarOpen && !isPinned && (
+      {/* 3. TELÓN DE FONDO (Backdrop táctil cuando no está anclado) */}
+      {isSidebarOpen && !effectivePinned && (
         <div 
           onClick={() => setIsSidebarOpen(false)}
-          className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs z-40 transition-opacity duration-300"
+          className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-40 transition-opacity duration-300"
         />
       )}
 
@@ -148,10 +174,10 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
           </div>
 
           <div className="flex items-center gap-1">
-            {/* Botón para anclar / desanclar */}
+            {/* Botón para anclar / desanclar (solo PC) */}
             <button
               onClick={togglePin}
-              className={`p-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+              className={`hidden lg:inline-flex p-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                 isPinned 
                   ? 'bg-amber-600/30 text-amber-400 border border-amber-600/50' 
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
@@ -162,10 +188,10 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
             </button>
 
             {/* Botón cerrar si no está pinned */}
-            {!isPinned && (
+            {!effectivePinned && (
               <button
                 onClick={() => setIsSidebarOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
+                className="p-2 rounded-lg text-[#bcbcba] hover:text-white hover:bg-[#463a2c] transition-colors cursor-pointer"
                 title="Cerrar menú"
               >
                 <X className="w-4 h-4" />
@@ -285,9 +311,9 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
       </aside>
 
       {/* 5. BARRA SUPERIOR COMPACTA Y MODERNA */}
-      <header className="bg-[#3a4537] text-white shadow-md sticky top-0 z-30 border-b border-[#463a2c]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-14">
+      <header className="bg-[#3a4537] text-white shadow-md sticky top-0 z-30 border-b border-[#463a2c] safe-top">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-14 gap-2">
             
             {/* Lado Izquierdo: Logo KMND + Botón Menú + Sección Activa */}
             <div className="flex items-center gap-3">
@@ -390,6 +416,48 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
           </div>
         </div>
       </header>
+
+      {/* 6. BARRA DE NAVEGACIÓN INFERIOR NATIVA PARA IPHONE / MÓVIL */}
+      <nav
+        aria-label="Navegación móvil rápida"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#3a4537]/98 backdrop-blur-md border-t border-[#463a2c] shadow-[0_-4px_20px_rgba(0,0,0,0.22)] safe-bottom"
+      >
+        <div className="grid grid-cols-5 items-center pt-1.5 px-1">
+          {mobileBottomItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setIsSidebarOpen(false);
+                }}
+                className={`flex flex-col items-center justify-center py-1 rounded-xl transition-all cursor-pointer ${
+                  isActive
+                    ? 'text-[#f4f3f0] bg-[#6d4023]/90 shadow-xs'
+                    : 'text-[#bcbcba] active:bg-[#2d362b]'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[10px] font-bold mt-0.5 leading-tight">{item.label}</span>
+              </button>
+            );
+          })}
+
+          <button
+            onClick={() => setIsSidebarOpen(prev => !prev)}
+            className={`flex flex-col items-center justify-center py-1 rounded-xl transition-all cursor-pointer ${
+              isSidebarOpen || !mobileBottomItems.some(i => i.id === activeTab)
+                ? 'text-[#f4f3f0] bg-[#496566]/90 shadow-xs'
+                : 'text-[#bcbcba] active:bg-[#2d362b]'
+            }`}
+          >
+            <Menu className="w-5 h-5" />
+            <span className="text-[10px] font-bold mt-0.5 leading-tight">Más</span>
+          </button>
+        </div>
+      </nav>
     </>
   );
 }

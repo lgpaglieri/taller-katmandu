@@ -231,8 +231,8 @@ export default function OrdersPipeline({
       <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
         
         {/* Búsqueda y Filtros */}
-        <div className="flex flex-wrap items-center gap-3 flex-1">
-          <div className="relative flex-1 min-w-[220px]">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 flex-1">
+          <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -338,11 +338,11 @@ export default function OrdersPipeline({
 
       </div>
 
-      {/* VISTA KANBAN CON BARRA VISIBLE */}
+      {/* VISTA KANBAN CON BARRA VISIBLE Y SNAP TÁCTIL EN IPHONE/IPAD */}
       {viewMode === 'kanban' && (
         <div 
           id="kanban-scroll-container"
-          className="flex gap-4 overflow-x-auto pb-6 pt-1 items-start min-h-[600px] kanban-scrollbar"
+          className="flex gap-3 sm:gap-4 overflow-x-auto pb-6 pt-1 items-start min-h-[520px] sm:min-h-[600px] kanban-scrollbar snap-x snap-mandatory sm:snap-none"
         >
           {ORDER_STATUSES.map(col => {
             const colOrders = filteredOrders.filter(o => o.status === col.id);
@@ -351,7 +351,7 @@ export default function OrdersPipeline({
             return (
               <div 
                 key={col.id} 
-                className={`w-72 shrink-0 bg-slate-900/95 dark:bg-[#070b14] rounded-2xl p-3.5 border border-slate-700/80 dark:border-slate-800 flex flex-col max-h-[750px] shadow-lg ${col.colTop || 'border-t-4 border-t-amber-400'}`}
+                className={`w-[84vw] max-w-[320px] sm:w-72 shrink-0 snap-start bg-[#26211a] dark:bg-[#1c1914] rounded-2xl p-3.5 border border-[#463a2c] flex flex-col max-h-[750px] shadow-lg ${col.colTop || 'border-t-4 border-t-amber-400'}`}
               >
                 {/* Cabecera de Columna */}
                 <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-800">
@@ -379,10 +379,7 @@ export default function OrdersPipeline({
                       <div
                         key={order.id}
                         onClick={() => setSelectedOrder(order)}
-                        className={`relative bg-slate-900 dark:bg-[#0d1527] p-4 rounded-xl border-2 border-slate-700/90 dark:border-slate-800 shadow-md hover:shadow-2xl transition-all duration-200 cursor-pointer group space-y-3 border-l-[5px] ${col.cardBorder || 'border-l-amber-400'} hover:border-slate-500 hover:scale-[1.01]`}
-                        style={{
-                          backgroundColor: '#0c1222'
-                        }}
+                        className={`relative bg-[#1c1914] dark:bg-[#231f19] p-4 rounded-xl border-2 border-[#463a2c] shadow-md hover:shadow-2xl transition-all duration-200 cursor-pointer group space-y-3 border-l-[5px] ${col.cardBorder || 'border-l-amber-400'} hover:border-[#bcbcba]/60 hover:scale-[1.01]`}
                       >
                         {/* Header de la tarjeta con N° Pedido, Prioridad y Acciones de Impresión */}
                         <div className="flex items-center justify-between">
@@ -911,7 +908,7 @@ export default function OrdersPipeline({
                       <Plus className="w-3.5 h-3.5" /> Registrar Cobro
                     </button>
                   </div>
-                  <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
                     <div className="bg-white p-2 rounded-lg border border-amber-100">
                       <span className="text-[10px] text-slate-400 uppercase font-bold block">Total</span>
                       <span className="font-bold text-slate-900 text-sm">{formatCurrency(selectedOrder.total_price, currency)}</span>

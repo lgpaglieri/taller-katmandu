@@ -563,7 +563,7 @@ export default function ImportCutlistModal({
                 )}
               </div>
             ) : (
-              <div className="border border-slate-200 rounded-xl overflow-hidden max-h-64 overflow-y-auto shadow-2xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-64 overflow-y-auto shadow-2xs">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0 border-b border-slate-200">
                     <tr>

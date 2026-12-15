@@ -37,7 +37,7 @@ export default function PrintCutlistModal({ order, settings, onClose }) {
         </div>
 
         {/* DOCUMENTO IMPRIMIBLE PARA EL BANCO DE TRABAJO */}
-        <div className="p-8 sm:p-12 text-slate-800 space-y-6 bg-white" id="printable-cutlist">
+        <div className="p-4 sm:p-10 text-slate-800 space-y-6 bg-white" id="printable-cutlist">
           
           {/* Cabecera Técnica */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b-2 border-slate-800 gap-4">
@@ -84,7 +84,7 @@ export default function PrintCutlistModal({ order, settings, onClose }) {
               </span>
             </div>
 
-            <div className="border border-slate-300 rounded-lg overflow-hidden">
+            <div className="border border-slate-300 rounded-lg overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-200 text-slate-800 font-bold uppercase tracking-wider text-[11px]">
                   <tr>

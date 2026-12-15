@@ -242,7 +242,7 @@ export default function MaterialsSettings({
     <div className="space-y-6">
       
       {/* Selector de Sub-Pestaña */}
-      <div className="flex border-b border-slate-200 gap-2">
+      <div className="flex border-b border-slate-200 gap-2 overflow-x-auto whitespace-nowrap -mx-1 px-1">
         <button
           onClick={() => setActiveTab('materials')}
           className={`pb-3 px-4 text-xs font-bold transition-all cursor-pointer border-b-2 flex items-center gap-1.5 ${

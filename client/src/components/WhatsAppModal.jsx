@@ -3,10 +3,8 @@ import { MessageSquare, X, Send, Copy, Check, Phone } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 
 export default function WhatsAppModal({ order, settings, onClose }) {
-  if (!order) return null;
-
   const currency = settings?.currency_symbol || '$';
-  const rawPhone = order.client_phone || '';
+  const rawPhone = order?.client_phone || '';
   // Limpiar caracteres no numéricos
   const cleanPhoneDigits = rawPhone.replace(/\D/g, '');
   
@@ -20,27 +18,28 @@ export default function WhatsAppModal({ order, settings, onClose }) {
     formattedPhone = '549' + formattedPhone;
   }
 
-  const [phoneInput, setPhoneInput] = useState(formattedPhone);
-  const [selectedTemplate, setSelectedTemplate] = useState('deposit');
-  const [copied, setCopied] = useState(false);
-
   const businessName = settings?.business_name || 'Taller Katmandú';
-  const totalPrice = formatCurrency(order.total_price, currency);
-  const depositPaid = formatCurrency(order.deposit_paid, currency);
-  const balancePending = formatCurrency(order.balance_pending, currency);
-  const installationText = order.installation_required === 1 
+  const totalPrice = formatCurrency(order?.total_price || 0, currency);
+  const depositPaid = formatCurrency(order?.deposit_paid || 0, currency);
+  const balancePending = formatCurrency(order?.balance_pending || 0, currency);
+  const installationText = order?.installation_required === 1 
     ? 'colocación e instalación en tu domicilio' 
     : 'retiro por nuestro taller';
 
   // Plantillas de mensajes automáticos
   const templates = {
-    deposit: `¡Hola ${order.client_name}! Te confirmamos la recepción de la seña por tu pedido "${order.title}" (Orden ${order.order_number}). Tu mueble ya ingresó en producción en el taller. Te mantendremos al tanto del avance. Saludos de ${businessName}!`,
-    ready: `¡Hola ${order.client_name}! Te avisamos que tu pedido "${order.title}" (Orden ${order.order_number}) ya está listo en el taller. Nos comunicamos para coordinar el día y horario de ${installationText}. Saldo restante contra entrega: ${balancePending}. Saludos de ${businessName}!`,
-    balance: `¡Hola ${order.client_name}! Nos comunicamos de ${businessName} para coordinar los detalles de entrega de tu pedido "${order.title}". El saldo pendiente a cancelar es de ${balancePending}. ¿En qué horario te queda cómodo coordinar?`,
-    custom: `¡Hola ${order.client_name}! Te escribimos de ${businessName} por tu pedido "${order.title}" (Orden ${order.order_number}). `
+    deposit: `¡Hola ${order?.client_name || ''}! Te confirmamos la recepción de la seña por tu pedido "${order?.title || ''}" (Orden ${order?.order_number || ''}). Tu mueble ya ingresó en producción en el taller. Te mantendremos al tanto del avance. Saludos de ${businessName}!`,
+    ready: `¡Hola ${order?.client_name || ''}! Te avisamos que tu pedido "${order?.title || ''}" (Orden ${order?.order_number || ''}) ya está listo en el taller. Nos comunicamos para coordinar el día y horario de ${installationText}. Saldo restante contra entrega: ${balancePending}. Saludos de ${businessName}!`,
+    balance: `¡Hola ${order?.client_name || ''}! Nos comunicamos de ${businessName} para coordinar los detalles de entrega de tu pedido "${order?.title || ''}". El saldo pendiente a cancelar es de ${balancePending}. ¿En qué horario te queda cómodo coordinar?`,
+    custom: `¡Hola ${order?.client_name || ''}! Te escribimos de ${businessName} por tu pedido "${order?.title || ''}" (Orden ${order?.order_number || ''}). `
   };
 
-  const [customMessage, setCustomMessage] = useState(templates[selectedTemplate]);
+  const [phoneInput, setPhoneInput] = useState(formattedPhone);
+  const [selectedTemplate, setSelectedTemplate] = useState('deposit');
+  const [copied, setCopied] = useState(false);
+  const [customMessage, setCustomMessage] = useState(templates.deposit);
+
+  if (!order) return null;
 
   const handleSelectTemplate = (key) => {
     setSelectedTemplate(key);

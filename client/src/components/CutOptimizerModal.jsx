@@ -368,7 +368,7 @@ export default function CutOptimizerModal({
       <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl max-w-5xl w-full max-h-[94vh] overflow-y-auto border border-slate-200 dark:border-slate-800 flex flex-col">
         
         {/* Cabecera del Modal */}
-        <div className="bg-slate-900 text-white p-4 sm:p-5 rounded-t-2xl flex items-center justify-between no-print sticky top-0 z-10 border-b border-amber-900/40">
+        <div className="bg-slate-900 text-white p-3.5 sm:p-5 rounded-t-2xl flex flex-wrap items-center justify-between gap-2.5 no-print sticky top-0 z-10 border-b border-amber-900/40">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-600 flex items-center justify-center shadow-md">
               <Scissors className="w-5 h-5 text-white" />
@@ -659,7 +659,7 @@ export default function CutOptimizerModal({
                 </div>
               </div>
 
-              <div className="w-full bg-slate-900 rounded-xl p-3 sm:p-4 border border-slate-700 shadow-inner overflow-x-auto flex justify-center">
+              <div className="w-full bg-slate-900 rounded-xl p-2.5 sm:p-4 border border-slate-700 shadow-inner overflow-x-auto block sm:flex sm:justify-center">
                 <svg
                   viewBox={`0 0 ${sheetWidth} ${sheetHeight}`}
                   className="w-full max-h-[460px] object-contain rounded"
@@ -1091,7 +1091,7 @@ export default function CutOptimizerModal({
               </button>
 
               {showStrategies && (
-                <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+                <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-x-auto">
                   <table className="w-full text-left text-[11px]">
                     <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
                       <tr>

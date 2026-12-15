@@ -12,20 +12,7 @@ export default function PrintOrderDossierModal({
   settings = {}, 
   onClose 
 }) {
-  if (!order) return null;
-
   const [isPrinting, setIsPrinting] = useState(false);
-
-  const currency = settings?.currency_symbol || '$';
-  const cutlist = order.cutlist || [];
-  const blueprints = order.blueprints || [];
-
-  // Filtrar cobros/pagos vinculados a este pedido
-  const orderTransactions = transactions.filter(t => t.order_id === order.id);
-
-  const totalPrice = Number(order.total_price) || 0;
-  const depositPaid = Number(order.deposit_paid) || 0;
-  const balancePending = Number(order.balance_pending) || 0;
 
   // Garantizar modo claro nativo y fondo blanco durante la impresión
   useEffect(() => {
@@ -52,6 +39,19 @@ export default function PrintOrderDossierModal({
       window.removeEventListener('afterprint', handleAfterPrint);
     };
   }, []);
+
+  if (!order) return null;
+
+  const currency = settings?.currency_symbol || '$';
+  const cutlist = order.cutlist || [];
+  const blueprints = order.blueprints || [];
+
+  // Filtrar cobros/pagos vinculados a este pedido
+  const orderTransactions = transactions.filter(t => t.order_id === order.id);
+
+  const totalPrice = Number(order.total_price) || 0;
+  const depositPaid = Number(order.deposit_paid) || 0;
+  const balancePending = Number(order.balance_pending) || 0;
 
   const handlePrint = () => {
     const printContent = document.getElementById('printable-order-dossier');
@@ -548,7 +548,7 @@ export default function PrintOrderDossierModal({
                 Sin despiece cargado para este pedido.
               </div>
             ) : (
-              <div className="border border-black overflow-hidden" style={{ borderColor: '#000000' }}>
+              <div className="border border-black overflow-x-auto" style={{ borderColor: '#000000' }}>
                 <table className="w-full text-left text-[9.5px]" style={{ borderCollapse: 'collapse', backgroundColor: '#ffffff', color: '#000000' }}>
                   <thead className="border-b border-black font-black text-[8.5px] uppercase" style={{ borderColor: '#000000', color: '#000000' }}>
                     <tr style={{ borderColor: '#000000' }}>
