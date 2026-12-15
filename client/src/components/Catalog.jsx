@@ -254,7 +254,7 @@ export default function Catalog({
             >
               {/* Header de la Tarjeta */}
               <div className="p-5 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-xs font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded">
                     {product.code}
                   </span>
@@ -303,7 +303,7 @@ export default function Catalog({
 
               {/* Footer con Costo, Precio y Botones de Acción */}
               <div className="p-4 bg-slate-50 border-t border-slate-100 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-[10px] text-slate-400 font-bold uppercase block">Costo Base</span>
                     <span className="text-xs font-semibold text-slate-600">{formatCurrency(product.base_cost, currency)}</span>
@@ -348,22 +348,31 @@ export default function Catalog({
 
       {/* MODAL DETALLE DE PLANOS Y DESPIECE DEL PRODUCTO */}
       {selectedProduct && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto border border-slate-200">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90dvh] overflow-y-auto overflow-x-hidden border border-slate-200">
             
             {/* Header del Modal */}
-            <div className="bg-slate-900 text-white p-5 rounded-t-2xl flex items-center justify-between sticky top-0 z-10">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-amber-400">{selectedProduct.code}</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
-                    {selectedProduct.category}
-                  </span>
+            <div className="bg-slate-900 text-white p-4 sm:p-5 rounded-t-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 sticky top-0 z-10">
+              <div className="flex items-start justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-amber-400">{selectedProduct.code}</span>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                      {selectedProduct.category}
+                    </span>
+                  </div>
+                  <h2 className="text-base sm:text-lg font-bold text-white mt-1 break-words">{selectedProduct.name}</h2>
                 </div>
-                <h2 className="text-lg font-bold text-white mt-1">{selectedProduct.name}</h2>
+                <button
+                  onClick={() => setSelectedProduct(null)}
+                  className="sm:hidden text-slate-300 hover:text-white text-lg font-bold px-2 py-1 shrink-0 cursor-pointer"
+                  aria-label="Cerrar"
+                >
+                  ✕
+                </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {onOptimizeCutlist && selectedProduct.cutlist?.length > 0 && (
                   <button
                     onClick={() => onOptimizeCutlist(selectedProduct.name, selectedProduct.cutlist)}
@@ -380,14 +389,15 @@ export default function Catalog({
                 </button>
                 <button
                   onClick={() => setSelectedProduct(null)}
-                  className="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer"
+                  className="hidden sm:inline-block text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer"
+                  aria-label="Cerrar"
                 >
                   ✕
                 </button>
               </div>
             </div>
 
-            <div className="p-6 space-y-6">
+            <div className="p-4 sm:p-6 space-y-5 sm:space-y-6">
               
               {/* Información y Dimensiones */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
@@ -407,7 +417,7 @@ export default function Catalog({
 
               {/* SECCIÓN DE PLANOS TÉCNICOS */}
               <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <FileText className="w-4 h-4 text-amber-700" />
                     <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -460,7 +470,7 @@ export default function Catalog({
 
               {/* SECCIÓN DE DESPIECE / CUT LIST */}
               <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Hammer className="w-4 h-4 text-amber-700" />
                     <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
