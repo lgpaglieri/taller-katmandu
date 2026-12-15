@@ -1,0 +1,1613 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Calculator, 
+  Plus, 
+  Trash2, 
+  FileText, 
+  Printer, 
+  DollarSign, 
+  Percent, 
+  Clock, 
+  CheckCircle2, 
+  ChevronRight,
+  Hammer,
+  Layers,
+  ArrowRight,
+  XCircle,
+  Search,
+  History,
+  Check,
+  X,
+  AlertCircle,
+  Share2,
+  TrendingUp,
+  Tag,
+  Save,
+  RotateCcw
+} from 'lucide-react';
+import { formatCurrency, formatDate, QUOTE_STATUSES, REJECTION_REASONS } from '../utils/formatters';
+import { api } from '../services/api';
+
+export default function CostEstimator({ 
+  materials, 
+  settings, 
+  onRefresh, 
+  onOpenPrintQuote 
+}) {
+  const currency = settings?.currency_symbol || '$';
+  const defaultHourlyWorkshop = settings?.hourly_workshop_rate !== undefined && settings?.hourly_workshop_rate !== '' 
+    ? Number(settings.hourly_workshop_rate) 
+    : 8500;
+  const defaultHourlyInstall = settings?.hourly_install_rate !== undefined && settings?.hourly_install_rate !== '' 
+    ? Number(settings.hourly_install_rate) 
+    : 11000;
+  const defaultWastePercent = Number(settings?.waste_percent_sheets) || 12;
+  const defaultMarkup = Number(settings?.default_markup_percent) || 45;
+
+  // Vista activa: 'calculator' (Cotizador) | 'history' (Historial e Indicadores)
+  const [activeView, setActiveView] = useState('calculator');
+
+  // Datos del Cliente y Proyecto
+  const [clientName, setClientName] = useState('');
+  const [clientPhone, setClientPhone] = useState('');
+  const [clientAddress, setClientAddress] = useState('');
+  const [projectTitle, setProjectTitle] = useState('Mueble Bajo Mesada + Alacena a Medida');
+  const [validDays, setValidDays] = useState(15);
+  const [notes, setNotes] = useState('Incluye zócalos de aluminio y tiradores perfil Gola. No incluye bacha ni grifería.');
+
+  // Configuración de Cotización
+  const [markupPercent, setMarkupPercent] = useState(defaultMarkup);
+  const [discountAmount, setDiscountAmount] = useState(0);
+
+  // Ítems de Materiales: Placas
+  const [sheetItems, setSheetItems] = useState([
+    {
+      material_id: materials.find(m => m.category === 'placas')?.id || '',
+      name: 'Melamina Roble Dakar 18mm (2750 x 1830)',
+      unit_cost: 48500,
+      quantity_sheets: 2,
+      waste_percent: defaultWastePercent
+    },
+    {
+      material_id: materials.find(m => m.name.includes('Blanco'))?.id || '',
+      name: 'Melamina Blanco Mate 18mm para Interiores',
+      unit_cost: 36200,
+      quantity_sheets: 1.5,
+      waste_percent: defaultWastePercent
+    }
+  ]);
+
+  // Tapacantos
+  const [edgeItems, setEdgeItems] = useState([
+    { name: 'Tapacanto PVC 2mm (Frentes vistos)', meters: 18, cost_per_meter: 750 },
+    { name: 'Tapacanto PVC 0.45mm (Interiores)', meters: 35, cost_per_meter: 190 }
+  ]);
+
+  // Herrajes
+  const [hardwareItems, setHardwareItems] = useState([
+    { name: 'Correderas Telescópicas Cierre Suave 45cm', qty: 3, unit_cost: 8200 },
+    { name: 'Bisagras Cazoleta 35mm Cierre Suave', qty: 6, unit_cost: 2800 },
+    { name: 'Patas Regulables Plásticas 10cm', qty: 8, unit_cost: 950 },
+    { name: 'Tiradores Perfil Gola Negro (mts)', qty: 3, unit_cost: 6500 }
+  ]);
+
+  // Horas Hombre y Carga Fabril
+  const hourlyOverheadRate = Number(settings?.hourly_overhead_rate) || 5200;
+  const [workshopHours, setWorkshopHours] = useState(16);
+  const [installHours, setInstallHours] = useState(5);
+  const [hourlyWorkshopRate, setHourlyWorkshopRate] = useState(defaultHourlyWorkshop);
+  const [hourlyInstallRate, setHourlyInstallRate] = useState(defaultHourlyInstall);
+  const [overheadEstimate, setOverheadEstimate] = useState(() => Math.round(16 * (Number(settings?.hourly_overhead_rate) || 5200)));
+
+  // Sincronizar tarifas horarias cuando se actualizan en Configuración
+  useEffect(() => {
+    if (settings?.hourly_workshop_rate !== undefined && settings?.hourly_workshop_rate !== '') {
+      setHourlyWorkshopRate(Number(settings.hourly_workshop_rate));
+    }
+  }, [settings?.hourly_workshop_rate]);
+
+  useEffect(() => {
+    if (settings?.hourly_install_rate !== undefined && settings?.hourly_install_rate !== '') {
+      setHourlyInstallRate(Number(settings.hourly_install_rate));
+    }
+  }, [settings?.hourly_install_rate]);
+
+  useEffect(() => {
+    if (settings?.hourly_overhead_rate !== undefined && settings?.hourly_overhead_rate !== '') {
+      setOverheadEstimate(Math.round(workshopHours * Number(settings.hourly_overhead_rate)));
+    }
+  }, [settings?.hourly_overhead_rate, workshopHours]);
+
+  // Estado de Presupuestos Guardados y Métricas de Conversión
+  const [quotesList, setQuotesList] = useState([]);
+  const [quotesStats, setQuotesStats] = useState(null);
+  const [loadingQuotes, setLoadingQuotes] = useState(false);
+  const [quoteFilter, setQuoteFilter] = useState('all'); // 'all', 'aprobado', 'no_aprobado', 'enviado'
+  const [quoteSearch, setQuoteSearch] = useState('');
+  const [toastMessage, setToastMessage] = useState('');
+
+  // Modal para registrar presupuesto como No Aprobado
+  const [rejectModal, setRejectModal] = useState({
+    isOpen: false,
+    quoteId: null,
+    quoteNumber: '',
+    clientName: '',
+    projectTitle: '',
+    finalPrice: 0,
+    reason: REJECTION_REASONS[0],
+    customReason: '',
+    notes: '',
+    isFromCurrentForm: false
+  });
+
+  // Cargar presupuestos y estadísticas
+  const loadQuotesData = async () => {
+    try {
+      setLoadingQuotes(true);
+      const [quotesData, statsData] = await Promise.all([
+        api.getQuotes(),
+        api.getQuotesStats()
+      ]);
+      setQuotesList(quotesData);
+      setQuotesStats(statsData);
+    } catch (err) {
+      console.error('Error al cargar presupuestos:', err);
+    } finally {
+      setLoadingQuotes(false);
+    }
+  };
+
+  useEffect(() => {
+    loadQuotesData();
+  }, []);
+
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(''), 4500);
+  };
+
+  // ================= CÁLCULOS =================
+  const totalSheetsCost = sheetItems.reduce((acc, item) => acc + ((Number(item.quantity_sheets) || 0) * (Number(item.unit_cost) || 0)), 0);
+  const totalEdgesCost = edgeItems.reduce((acc, item) => acc + ((Number(item.meters) || 0) * (Number(item.cost_per_meter) || 0)), 0);
+  const totalMaterialsCost = totalSheetsCost + totalEdgesCost;
+
+  const totalHardwareCost = hardwareItems.reduce((acc, item) => acc + ((Number(item.qty) || 0) * (Number(item.unit_cost) || 0)), 0);
+
+  const totalLaborCost = (Number(workshopHours) * Number(hourlyWorkshopRate)) + (Number(installHours) * Number(hourlyInstallRate));
+
+  const totalDirectCost = totalMaterialsCost + totalHardwareCost + totalLaborCost + Number(overheadEstimate);
+
+  // Precio de venta calculado con markup
+  const profitMarginAmount = totalDirectCost * (Number(markupPercent) / 100);
+  const subtotalPrice = totalDirectCost + profitMarginAmount;
+  const finalPrice = Math.max(0, subtotalPrice - Number(discountAmount));
+
+  // Agregar placa
+  const handleAddSheet = () => {
+    setSheetItems([
+      ...sheetItems,
+      { material_id: '', name: 'Nueva Placa Melamina 18mm', unit_cost: 45000, quantity_sheets: 1, waste_percent: defaultWastePercent }
+    ]);
+  };
+
+  // Agregar herraje
+  const handleAddHardware = () => {
+    setHardwareItems([
+      ...hardwareItems,
+      { name: 'Nuevo Herraje / Accesorio', qty: 1, unit_cost: 3000 }
+    ]);
+  };
+
+  // Guardar presupuesto actual en base de datos (con estado especificado)
+  const handleSaveCurrentQuote = async (status = 'enviado', rejectionReason = null) => {
+    if (!clientName.trim()) {
+      alert('Por favor ingresá el nombre del cliente para guardar el presupuesto.');
+      return null;
+    }
+
+    try {
+      const quoteNumber = `COT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+      const saved = await api.createQuote({
+        quote_number: quoteNumber,
+        client_name: clientName,
+        client_phone: clientPhone,
+        client_address: clientAddress,
+        project_title: projectTitle,
+        date: new Date().toISOString().slice(0, 10),
+        valid_until: new Date(Date.now() + validDays * 86400000).toISOString().slice(0, 10),
+        materials_cost: totalMaterialsCost,
+        hardware_cost: totalHardwareCost,
+        labor_cost: totalLaborCost,
+        overhead_cost: Number(overheadEstimate) || 0,
+        total_cost: totalDirectCost,
+        markup_percent: Number(markupPercent) || 45,
+        subtotal: subtotalPrice,
+        discount_amount: Number(discountAmount) || 0,
+        final_price: finalPrice,
+        status: status,
+        rejection_reason: rejectionReason,
+        details: {
+          sheetItems,
+          edgeItems,
+          hardwareItems,
+          workshopHours,
+          installHours,
+          hourlyWorkshopRate,
+          hourlyInstallRate,
+          overheadEstimate,
+          validDays
+        },
+        notes: notes
+      });
+
+      await loadQuotesData();
+      if (onRefresh) onRefresh();
+      return saved;
+    } catch (err) {
+      alert('Error al guardar presupuesto: ' + err.message);
+      return null;
+    }
+  };
+
+  // Convertir cotización actual en Pedido de Producción
+  const handleCreateOrderFromQuote = async () => {
+    if (!clientName.trim()) {
+      alert('Por favor ingresá el nombre del cliente para generar el pedido.');
+      return;
+    }
+
+    try {
+      // Primero guardar el presupuesto como aprobado
+      const savedQuote = await handleSaveCurrentQuote('aprobado');
+      if (!savedQuote) return;
+
+      const orderNumber = `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`;
+      await api.createOrder({
+        order_number: orderNumber,
+        client_name: clientName,
+        client_phone: clientPhone,
+        client_address: clientAddress,
+        title: projectTitle,
+        status: 'confirmado',
+        priority: 'normal',
+        total_price: finalPrice,
+        deposit_paid: Math.round(finalPrice * 0.5), // 50% seña estándar
+        balance_pending: Math.round(finalPrice * 0.5),
+        estimated_cost: totalDirectCost,
+        delivery_date_promised: new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10),
+        notes: `Generado desde Presupuesto ${savedQuote.quote_number}.\n${notes}`,
+        installation_required: installHours > 0 ? 1 : 0,
+        items: [{ name: projectTitle, qty: 1 }],
+        cutlist: []
+      });
+
+      showToast(`¡Presupuesto ${savedQuote.quote_number} aprobado y Pedido ${orderNumber} creado con éxito en taller!`);
+      await loadQuotesData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert('Error al crear pedido: ' + err.message);
+    }
+  };
+
+  // Abrir modal de rechazo desde el formulario actual
+  const handleOpenRejectFromCurrentForm = () => {
+    if (!clientName.trim()) {
+      alert('Por favor ingresá el nombre del cliente antes de registrar el presupuesto.');
+      return;
+    }
+    setRejectModal({
+      isOpen: true,
+      quoteId: null,
+      quoteNumber: 'Nuevo Presupuesto',
+      clientName: clientName,
+      projectTitle: projectTitle,
+      finalPrice: finalPrice,
+      reason: REJECTION_REASONS[0],
+      customReason: '',
+      notes: notes,
+      isFromCurrentForm: true
+    });
+  };
+
+  // Abrir modal de rechazo para un presupuesto de la lista
+  const handleOpenRejectFromList = (quote) => {
+    setRejectModal({
+      isOpen: true,
+      quoteId: quote.id,
+      quoteNumber: quote.quote_number,
+      clientName: quote.client_name,
+      projectTitle: quote.project_title,
+      finalPrice: quote.final_price,
+      reason: quote.rejection_reason || REJECTION_REASONS[0],
+      customReason: '',
+      notes: quote.notes || '',
+      isFromCurrentForm: false
+    });
+  };
+
+  // Confirmar rechazo de presupuesto
+  const handleConfirmRejection = async () => {
+    const finalReason = rejectModal.reason === 'Otro motivo' && rejectModal.customReason.trim()
+      ? rejectModal.customReason.trim()
+      : rejectModal.reason;
+
+    try {
+      if (rejectModal.isFromCurrentForm) {
+        // Guardar como no aprobado desde el cotizador
+        const saved = await handleSaveCurrentQuote('no_aprobado', finalReason);
+        if (saved) {
+          showToast(`Presupuesto ${saved.quote_number} registrado como NO APROBADO (${finalReason}).`);
+        }
+      } else {
+        // Actualizar presupuesto existente
+        await api.updateQuoteStatus(rejectModal.quoteId, {
+          status: 'no_aprobado',
+          rejection_reason: finalReason
+        });
+        showToast(`Presupuesto ${rejectModal.quoteNumber} actualizado como NO APROBADO.`);
+      }
+
+      setRejectModal({ ...rejectModal, isOpen: false });
+      await loadQuotesData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert('Error al actualizar estado del presupuesto: ' + err.message);
+    }
+  };
+
+  // Aprobar un presupuesto desde el listado
+  const handleApproveFromList = async (quote) => {
+    if (!confirm(`¿Confirmás la aprobación del presupuesto ${quote.quote_number} de ${quote.client_name}? Se generará automáticamente un pedido de producción en taller.`)) {
+      return;
+    }
+    try {
+      await api.convertToOrder(quote.id);
+      showToast(`¡Presupuesto ${quote.quote_number} aprobado y convertido en pedido de producción!`);
+      await loadQuotesData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert('Error al aprobar presupuesto: ' + err.message);
+    }
+  };
+
+  // Cargar datos de un presupuesto en el cotizador interactivo
+  const handleLoadQuoteIntoCalculator = (quote) => {
+    setClientName(quote.client_name || '');
+    setClientPhone(quote.client_phone || '');
+    setClientAddress(quote.client_address || '');
+    setProjectTitle(quote.project_title || '');
+    setNotes(quote.notes || '');
+    setMarkupPercent(Number(quote.markup_percent) || 45);
+    setDiscountAmount(Number(quote.discount_amount) || 0);
+
+    const details = quote.details || {};
+    if (details.sheetItems && details.sheetItems.length > 0) setSheetItems(details.sheetItems);
+    if (details.edgeItems && details.edgeItems.length > 0) setEdgeItems(details.edgeItems);
+    if (details.hardwareItems && details.hardwareItems.length > 0) setHardwareItems(details.hardwareItems);
+    if (details.workshopHours !== undefined) setWorkshopHours(details.workshopHours);
+    if (details.installHours !== undefined) setInstallHours(details.installHours);
+    if (details.hourlyWorkshopRate !== undefined) setHourlyWorkshopRate(details.hourlyWorkshopRate);
+    if (details.hourlyInstallRate !== undefined) setHourlyInstallRate(details.hourlyInstallRate);
+    if (details.overheadEstimate !== undefined) setOverheadEstimate(details.overheadEstimate);
+    if (details.validDays !== undefined) setValidDays(details.validDays);
+
+    setActiveView('calculator');
+    showToast(`Presupuesto ${quote.quote_number} cargado en el cotizador interactivo.`);
+  };
+
+  // Eliminar presupuesto
+  const handleDeleteQuote = async (id, quoteNumber) => {
+    if (!confirm(`¿Estás seguro de eliminar el presupuesto ${quoteNumber}? Esta acción no se puede deshacer.`)) {
+      return;
+    }
+    try {
+      await api.deleteQuote(id);
+      showToast(`Presupuesto ${quoteNumber} eliminado.`);
+      await loadQuotesData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert('Error al eliminar presupuesto: ' + err.message);
+    }
+  };
+
+  // Abrir vista para imprimir
+  const handleOpenPrint = (customData = null) => {
+    const quoteData = customData || {
+      client_name: clientName || 'Cliente Particular',
+      client_phone: clientPhone,
+      client_address: clientAddress,
+      project_title: projectTitle,
+      date: new Date().toISOString().slice(0, 10),
+      valid_days: validDays,
+      final_price: finalPrice,
+      deposit_amount: Math.round(finalPrice * 0.5),
+      balance_amount: Math.round(finalPrice * 0.5),
+      notes: notes,
+      items: [
+        {
+          title: projectTitle,
+          description: `Fabricación artesanal a medida en ${sheetItems.map(s => s.name).join(' y ')}. Incluye herrajes de primera calidad y terminación profesional.${installHours > 0 ? ' Incluye colocación y ajuste en obra.' : ''}`,
+          amount: finalPrice
+        }
+      ]
+    };
+    onOpenPrintQuote(quoteData);
+  };
+
+  // Filtrado de presupuestos en historial
+  const filteredQuotes = quotesList.filter(q => {
+    const matchesFilter = quoteFilter === 'all' 
+      ? true 
+      : quoteFilter === 'aprobado'
+        ? q.status === 'aprobado'
+        : quoteFilter === 'no_aprobado'
+          ? (q.status === 'no_aprobado' || q.status === 'rechazado')
+          : (q.status === 'enviado' || q.status === 'borrador');
+    
+    const query = quoteSearch.toLowerCase();
+    const matchesSearch = !query || 
+      q.quote_number?.toLowerCase().includes(query) ||
+      q.client_name?.toLowerCase().includes(query) ||
+      q.project_title?.toLowerCase().includes(query) ||
+      q.rejection_reason?.toLowerCase().includes(query);
+
+    return matchesFilter && matchesSearch;
+  });
+
+  return (
+    <div className="space-y-6">
+      
+      {/* Toast Notificación */}
+      {toastMessage && (
+        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-amber-500/50 flex items-center gap-2 text-xs animate-in slide-in-from-bottom">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span className="font-semibold">{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Barra Superior con Selector de Vista (Cotizador vs Historial & Indicadores) */}
+      <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-amber-600 flex items-center justify-center text-white shadow-sm">
+              <Calculator className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-black text-slate-900 tracking-tight">
+                Gestión de Costos & Presupuestos
+              </h1>
+              <p className="text-xs text-slate-500">
+                Calculá costos de materiales y taller, emití cotizaciones y analizá el % de presupuestos aprobados.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Toggle Pestañas de la Sección */}
+        <div className="flex items-center gap-2">
+          <div className="bg-slate-100 p-1 rounded-xl flex items-center border border-slate-200">
+            <button
+              onClick={() => setActiveView('calculator')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                activeView === 'calculator'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Calculator className="w-4 h-4 text-amber-600" />
+              <span>Cotizador de Costos</span>
+            </button>
+            <button
+              onClick={() => setActiveView('history')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                activeView === 'history'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <History className="w-4 h-4 text-indigo-600" />
+              <span>Historial & Tasa de Aprobación</span>
+              {quotesStats && (
+                <span className={`text-[10px] font-black px-2 py-0.2 rounded-full border ${
+                  quotesStats.tasaAprobacion >= 60 
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300' 
+                    : 'bg-amber-100 text-amber-800 border-amber-300'
+                }`}>
+                  {quotesStats.tasaAprobacion}%
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ============================================================== */}
+      {/* VISTA 1: COTIZADOR INTERACTIVO DE COSTOS                        */}
+      {/* ============================================================== */}
+      {activeView === 'calculator' && (
+        <div className="space-y-6">
+          
+          {/* Barra de Acciones del Presupuesto Actual */}
+          <div className="bg-slate-900 text-white p-4 rounded-xl flex flex-wrap items-center justify-between gap-3 shadow-md border border-slate-800">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-400">Total Cotizado Actual:</span>
+              <span className="text-lg font-black text-amber-400">
+                {formatCurrency(finalPrice, currency)}
+              </span>
+              <span className="text-xs text-slate-400 hidden sm:inline">
+                ({markupPercent}% margen | {workshopHours + installHours} hs mano de obra)
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleOpenPrint()}
+                className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 border border-slate-700 transition-colors cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5 text-amber-400" />
+                Imprimir
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const saved = await handleSaveCurrentQuote('enviado');
+                  if (saved) showToast(`Presupuesto ${saved.quote_number} guardado como ENVIADO / PENDIENTE.`);
+                }}
+                className="bg-cyan-700 hover:bg-cyan-600 text-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                title="Guarda la cotización como enviada para hacerle seguimiento"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Guardar Presupuesto
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenRejectFromCurrentForm}
+                className="bg-rose-700 hover:bg-rose-600 text-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                title="Registrar si el cliente ya declinó el presupuesto"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                Marcar No Aprobado
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCreateOrderFromQuote}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Aprobar y Crear Pedido
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            {/* Columna Izquierda: Entradas de Costo (2 columnas de ancho) */}
+            <div className="lg:col-span-2 space-y-6">
+              
+              {/* 1. Datos del Cliente y Proyecto */}
+              <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+                <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                  1. Datos del Cliente & Proyecto
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Nombre del Cliente *</label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Laura Martínez"
+                      value={clientName}
+                      onChange={(e) => setClientName(e.target.value)}
+                      className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Teléfono / WhatsApp</label>
+                    <input
+                      type="text"
+                      placeholder="+54 9 11 ..."
+                      value={clientPhone}
+                      onChange={(e) => setClientPhone(e.target.value)}
+                      className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Proyecto / Mueble a Cotizar</label>
+                    <input
+                      type="text"
+                      value={projectTitle}
+                      onChange={(e) => setProjectTitle(e.target.value)}
+                      className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 font-bold text-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Dirección de Entrega / Instalación</label>
+                    <input
+                      type="text"
+                      placeholder="Calle, altura, localidad"
+                      value={clientAddress}
+                      onChange={(e) => setClientAddress(e.target.value)}
+                      className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Días de Validez del Presupuesto</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={validDays}
+                      onChange={(e) => setValidDays(parseInt(e.target.value, 10) || 15)}
+                      className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Notas / Observaciones del Presupuesto</label>
+                    <input
+                      type="text"
+                      placeholder="Detalles sobre grifería, herrajes, plazos..."
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Placas y Tableros */}
+              <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-amber-600" />
+                    2. Placas & Tableros (Total: {formatCurrency(totalSheetsCost, currency)})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={handleAddSheet}
+                    className="text-xs text-amber-700 hover:text-amber-800 font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Agregar Placa
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {sheetItems.map((sheet, idx) => (
+                    <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs">
+                      <div className="flex-1 min-w-[200px]">
+                        <input
+                          type="text"
+                          value={sheet.name}
+                          onChange={(e) => {
+                            const copy = [...sheetItems];
+                            copy[idx].name = e.target.value;
+                            setSheetItems(copy);
+                          }}
+                          className="w-full p-1.5 border border-slate-200 rounded text-xs font-semibold bg-white"
+                          placeholder="Nombre de la placa o madera..."
+                        />
+                      </div>
+                      <div className="w-24">
+                        <span className="text-[10px] text-slate-400 block font-bold">Cant. Placas</span>
+                        <input
+                          type="number"
+                          step="0.25"
+                          min="0.1"
+                          value={sheet.quantity_sheets}
+                          onChange={(e) => {
+                            const copy = [...sheetItems];
+                            copy[idx].quantity_sheets = parseFloat(e.target.value) || 0;
+                            setSheetItems(copy);
+                          }}
+                          className="w-full p-1.5 border border-slate-200 rounded text-xs text-center font-bold text-amber-800 bg-white"
+                        />
+                      </div>
+                      <div className="w-28">
+                        <span className="text-[10px] text-slate-400 block font-bold">Costo Unitario</span>
+                        <input
+                          type="number"
+                          step="500"
+                          value={sheet.unit_cost}
+                          onChange={(e) => {
+                            const copy = [...sheetItems];
+                            copy[idx].unit_cost = parseFloat(e.target.value) || 0;
+                            setSheetItems(copy);
+                          }}
+                          className="w-full p-1.5 border border-slate-200 rounded text-xs text-right font-mono bg-white"
+                        />
+                      </div>
+                      <div className="w-24 text-right">
+                        <span className="text-[10px] text-slate-400 block font-bold">Subtotal</span>
+                        <span className="font-bold text-slate-800">
+                          {formatCurrency(sheet.quantity_sheets * sheet.unit_cost, currency)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSheetItems(sheetItems.filter((_, i) => i !== idx))}
+                        className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 3. Herrajes y Tapacantos */}
+              <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <Hammer className="w-4 h-4 text-amber-600" />
+                    3. Herrajes, Tapacantos & Correderas (Total: {formatCurrency(totalHardwareCost + totalEdgesCost, currency)})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={handleAddHardware}
+                    className="text-xs text-amber-700 hover:text-amber-800 font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Agregar Herraje
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {hardwareItems.map((hw, idx) => (
+                    <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2 bg-slate-50 rounded-lg border border-slate-200 text-xs">
+                      <div className="flex-1 min-w-[200px]">
+                        <input
+                          type="text"
+                          value={hw.name}
+                          onChange={(e) => {
+                            const copy = [...hardwareItems];
+                            copy[idx].name = e.target.value;
+                            setHardwareItems(copy);
+                          }}
+                          className="w-full p-1 border border-slate-200 rounded text-xs font-medium bg-white"
+                        />
+                      </div>
+                      <div className="w-20">
+                        <input
+                          type="number"
+                          min="1"
+                          value={hw.qty}
+                          onChange={(e) => {
+                            const copy = [...hardwareItems];
+                            copy[idx].qty = parseInt(e.target.value, 10) || 0;
+                            setHardwareItems(copy);
+                          }}
+                          className="w-full p-1 border border-slate-200 rounded text-xs text-center font-bold text-amber-800 bg-white"
+                        />
+                      </div>
+                      <div className="w-28">
+                        <input
+                          type="number"
+                          step="100"
+                          value={hw.unit_cost}
+                          onChange={(e) => {
+                            const copy = [...hardwareItems];
+                            copy[idx].unit_cost = parseFloat(e.target.value) || 0;
+                            setHardwareItems(copy);
+                          }}
+                          className="w-full p-1 border border-slate-200 rounded text-xs text-right font-mono bg-white"
+                        />
+                      </div>
+                      <div className="w-24 text-right font-bold text-slate-800">
+                        {formatCurrency(hw.qty * hw.unit_cost, currency)}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setHardwareItems(hardwareItems.filter((_, i) => i !== idx))}
+                        className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 4. Mano de Obra y Costos Indirectos */}
+              <div className="bg-white dark:bg-slate-900 p-5 rounded-xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div>
+                    <h2 className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                      <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                      4. Mano de Obra & Costos de Taller (Total: {formatCurrency(totalLaborCost, currency)})
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Calculá el costo laboral ingresando las horas y la tarifa horaria. Las tarifas base provienen de <b>Insumos & Config</b>.
+                    </p>
+                  </div>
+                  {(hourlyWorkshopRate !== defaultHourlyWorkshop || hourlyInstallRate !== defaultHourlyInstall) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHourlyWorkshopRate(defaultHourlyWorkshop);
+                        setHourlyInstallRate(defaultHourlyInstall);
+                      }}
+                      className="text-xs text-amber-700 dark:text-amber-400 hover:underline font-bold flex items-center gap-1 self-start sm:self-auto cursor-pointer"
+                      title="Volver a las tarifas definidas en Configuración"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Restablecer tarifas de taller</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {/* Tarjeta Mano de Obra en Taller */}
+                  <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Mano de Obra Taller</span>
+                      <span className="text-[10px] text-slate-400 font-semibold">Corte y armado</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
+                          Horas Taller
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={workshopHours}
+                          onChange={(e) => setWorkshopHours(parseFloat(e.target.value) || 0)}
+                          className="w-full p-2 border border-slate-300 dark:border-slate-600 rounded-lg font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
+                          Tarifa ($/h)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="500"
+                          value={hourlyWorkshopRate}
+                          onChange={(e) => setHourlyWorkshopRate(parseFloat(e.target.value) || 0)}
+                          className="w-full p-2 border border-slate-300 dark:border-slate-600 rounded-lg font-bold text-amber-800 dark:text-amber-300 bg-white dark:bg-slate-900 text-sm"
+                        />
+                      </div>
+                    </div>
+                    <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700 flex items-center justify-between text-xs">
+                      <span className="text-slate-500 dark:text-slate-400">Subtotal Taller:</span>
+                      <span className="font-black text-slate-900 dark:text-white">
+                        {formatCurrency(workshopHours * hourlyWorkshopRate, currency)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Tarjeta Mano de Obra en Instalación */}
+                  <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Instalación en Obra</span>
+                      <span className="text-[10px] text-slate-400 font-semibold">Montaje en cliente</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
+                          Horas Colocación
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={installHours}
+                          onChange={(e) => setInstallHours(parseFloat(e.target.value) || 0)}
+                          className="w-full p-2 border border-slate-300 dark:border-slate-600 rounded-lg font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
+                          Tarifa ($/h)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="500"
+                          value={hourlyInstallRate}
+                          onChange={(e) => setHourlyInstallRate(parseFloat(e.target.value) || 0)}
+                          className="w-full p-2 border border-slate-300 dark:border-slate-600 rounded-lg font-bold text-amber-800 dark:text-amber-300 bg-white dark:bg-slate-900 text-sm"
+                        />
+                      </div>
+                    </div>
+                    <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700 flex items-center justify-between text-xs">
+                      <span className="text-slate-500 dark:text-slate-400">Subtotal Colocación:</span>
+                      <span className="font-black text-slate-900 dark:text-white">
+                        {formatCurrency(installHours * hourlyInstallRate, currency)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Tarjeta Carga Fabril */}
+                  <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Carga Fabril (CIF)</span>
+                      <button
+                        type="button"
+                        onClick={() => setOverheadEstimate(Math.round(workshopHours * hourlyOverheadRate))}
+                        className="text-[10px] text-amber-700 dark:text-amber-400 hover:underline font-bold cursor-pointer"
+                        title="Calcular según horas de taller × tasa de carga fabril"
+                      >
+                        Auto ({formatCurrency(Math.round(workshopHours * hourlyOverheadRate), currency)})
+                      </button>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
+                        Absorción ({formatCurrency(hourlyOverheadRate, currency)}/h × {workshopHours} hs)
+                      </label>
+                      <input
+                        type="number"
+                        step="500"
+                        value={overheadEstimate}
+                        onChange={(e) => setOverheadEstimate(parseFloat(e.target.value) || 0)}
+                        className="w-full p-2 border border-slate-300 dark:border-slate-600 rounded-lg font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900 text-sm"
+                      />
+                    </div>
+                    <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700 text-[10px] text-slate-500 dark:text-slate-400">
+                      Alquiler, máquinas, luz trifásica, afilados
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Columna Derecha: Tarjeta de Resumen Comercial y Margen */}
+            <div className="space-y-4">
+              <div className="bg-gradient-to-b from-slate-900 to-slate-950 text-white rounded-2xl p-6 shadow-xl border border-amber-900/40 sticky top-20">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider text-amber-400 pb-3 border-b border-slate-800 flex items-center justify-between">
+                  <span>Estructura de Costos</span>
+                  <DollarSign className="w-4 h-4 text-amber-400" />
+                </h3>
+
+                {/* Desglose de Costos Directos */}
+                <div className="py-4 space-y-2 text-xs border-b border-slate-800">
+                  <div className="flex justify-between text-slate-300">
+                    <span>Placas & Tableros:</span>
+                    <span className="font-semibold text-white">{formatCurrency(totalSheetsCost, currency)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-300">
+                    <span>Tapacantos PVC:</span>
+                    <span className="font-semibold text-white">{formatCurrency(totalEdgesCost, currency)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-300">
+                    <span>Herrajes & Accesorios:</span>
+                    <span className="font-semibold text-white">{formatCurrency(totalHardwareCost, currency)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-300">
+                    <span>Mano de Obra ({workshopHours + installHours} hs):</span>
+                    <span className="font-semibold text-white">{formatCurrency(totalLaborCost, currency)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-300">
+                    <span>Consumibles & Taller:</span>
+                    <span className="font-semibold text-white">{formatCurrency(overheadEstimate, currency)}</span>
+                  </div>
+
+                  <div className="pt-2 flex justify-between font-bold text-sm text-amber-200 border-t border-slate-800/80">
+                    <span>Costo Directo Total:</span>
+                    <span>{formatCurrency(totalDirectCost, currency)}</span>
+                  </div>
+                </div>
+
+                {/* Ajuste de Margen Comercial % */}
+                <div className="py-4 space-y-3 border-b border-slate-800">
+                  <div>
+                    <div className="flex justify-between text-xs font-semibold mb-1">
+                      <span className="text-slate-300">Margen de Ganancia (Markup):</span>
+                      <span className="text-amber-400 font-bold">{markupPercent}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="15"
+                      max="100"
+                      step="5"
+                      value={markupPercent}
+                      onChange={(e) => setMarkupPercent(parseInt(e.target.value, 10))}
+                      className="w-full accent-amber-500 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="flex justify-between text-xs text-emerald-400 font-bold">
+                    <span>Ganancia Neta para el Taller:</span>
+                    <span>+{formatCurrency(profitMarginAmount, currency)}</span>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] text-slate-400 block mb-1">Descuento Comercial ({currency})</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={discountAmount}
+                      onChange={(e) => setDiscountAmount(parseFloat(e.target.value) || 0)}
+                      className="w-full p-1.5 bg-slate-800 border border-slate-700 rounded text-xs text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Precio Final Sugerido al Cliente */}
+                <div className="py-4 space-y-1">
+                  <span className="text-xs text-slate-400 font-bold uppercase tracking-wider block">
+                    Precio Sugerido al Cliente
+                  </span>
+                  <div className="text-3xl font-black text-amber-400 tracking-tight">
+                    {formatCurrency(finalPrice, currency)}
+                  </div>
+                  <div className="text-xs text-slate-400 pt-2 flex justify-between">
+                    <span>50% Seña inicial:</span>
+                    <b className="text-white">{formatCurrency(finalPrice * 0.5, currency)}</b>
+                  </div>
+                  <div className="text-xs text-slate-400 flex justify-between">
+                    <span>50% Saldo contra entrega:</span>
+                    <b className="text-white">{formatCurrency(finalPrice * 0.5, currency)}</b>
+                  </div>
+                </div>
+
+                {/* Botones de acción */}
+                <div className="pt-4 space-y-2">
+                  <button
+                    onClick={handleCreateOrderFromQuote}
+                    className="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Convertir en Pedido Activo
+                  </button>
+
+                  <button
+                    onClick={() => handleSaveCurrentQuote('enviado')}
+                    className="w-full bg-cyan-700 hover:bg-cyan-600 text-white font-semibold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs"
+                  >
+                    <Save className="w-4 h-4" />
+                    Guardar para Seguimiento
+                  </button>
+
+                  <button
+                    onClick={handleOpenRejectFromCurrentForm}
+                    className="w-full bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-700/60 font-semibold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    <XCircle className="w-4 h-4 text-rose-400" />
+                    Registrar como No Aprobado
+                  </button>
+
+                  <button
+                    onClick={() => handleOpenPrint()}
+                    className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border border-slate-700"
+                  >
+                    <Printer className="w-4 h-4 text-amber-400" />
+                    Ver Presupuesto Formal Imprimible
+                  </button>
+                </div>
+
+              </div>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* VISTA 2: HISTORIAL DE PRESUPUESTOS & INDICADOR DE APROBACIÓN    */}
+      {/* ============================================================== */}
+      {activeView === 'history' && (
+        <div className="space-y-6">
+          
+          {/* 4 Tarjetas de Resumen & Tasa de Aprobación */}
+          {quotesStats && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              
+              {/* Tarjeta Principal: Tasa de Aprobación */}
+              <div className="bg-gradient-to-br from-slate-900 to-slate-950 text-white p-5 rounded-2xl border border-slate-800 shadow-md flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase font-black tracking-wider text-amber-400">
+                      Tasa de Aprobación
+                    </span>
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                      quotesStats.tasaAprobacion >= 60 
+                        ? 'bg-emerald-950 text-emerald-300 border-emerald-500' 
+                        : quotesStats.tasaAprobacion >= 40 
+                          ? 'bg-amber-950 text-amber-300 border-amber-500' 
+                          : 'bg-rose-950 text-rose-300 border-rose-500'
+                    }`}>
+                      {quotesStats.tasaAprobacion >= 60 ? 'Excelente' : quotesStats.tasaAprobacion >= 40 ? 'Saludable' : 'Baja'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-baseline gap-2 mt-2">
+                    <span className="text-3xl font-black text-amber-400">
+                      {quotesStats.tasaAprobacion}%
+                    </span>
+                    <span className="text-xs text-slate-400 font-semibold">
+                      aprobados
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden flex">
+                    <div 
+                      className="bg-emerald-500 h-full" 
+                      style={{ width: `${Math.min(100, quotesStats.tasaAprobacion)}%` }}
+                    ></div>
+                    <div 
+                      className="bg-rose-500 h-full" 
+                      style={{ width: `${Math.max(0, 100 - quotesStats.tasaAprobacion)}%` }}
+                    ></div>
+                  </div>
+                  <div className="flex justify-between text-[10px] font-bold mt-1.5 text-slate-400">
+                    <span className="text-emerald-400">✓ {quotesStats.approvedCount} Aprobados</span>
+                    <span className="text-rose-400">✕ {quotesStats.rejectedCount} No Aprobados</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Total Ganado */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                      Monto Aprobado / Ganado
+                    </span>
+                    <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                      <CheckCircle2 className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <span className="text-2xl font-black text-emerald-600 block mt-2">
+                    {formatCurrency(quotesStats.montoAprobado, currency)}
+                  </span>
+                </div>
+                <span className="text-xs text-slate-500 font-medium mt-2">
+                  En <b>{quotesStats.approvedCount} presupuestos</b> confirmados
+                </span>
+              </div>
+
+              {/* Total Perdido (No Aprobados) */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                      Presupuestos No Aprobados
+                    </span>
+                    <div className="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center">
+                      <XCircle className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <span className="text-2xl font-black text-rose-600 block mt-2">
+                    {formatCurrency(quotesStats.montoRechazado, currency)}
+                  </span>
+                </div>
+                <span className="text-xs text-slate-500 font-medium mt-2">
+                  En <b>{quotesStats.rejectedCount} cotizaciones</b> rechazadas
+                </span>
+              </div>
+
+              {/* En Negociación / Espera */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                      En Espera / Enviados
+                    </span>
+                    <div className="w-7 h-7 rounded-lg bg-cyan-100 text-cyan-700 flex items-center justify-center">
+                      <Clock className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <span className="text-2xl font-black text-cyan-600 block mt-2">
+                    {formatCurrency(quotesStats.montoPendiente, currency)}
+                  </span>
+                </div>
+                <span className="text-xs text-slate-500 font-medium mt-2">
+                  En <b>{quotesStats.pendingCount} cotizaciones</b> sin respuesta
+                </span>
+              </div>
+
+            </div>
+          )}
+
+          {/* Ranking de Motivos de Rechazo */}
+          {quotesStats?.motivosRechazo?.length > 0 && (
+            <div className="bg-slate-900 text-white p-5 rounded-2xl border border-slate-800 shadow-sm space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1.5">
+                  <XCircle className="w-4 h-4" />
+                  Desglose de Motivos de Presupuestos No Aprobados
+                </h3>
+                <span className="text-xs text-slate-400">
+                  Total Perdido: <b>{formatCurrency(quotesStats.montoRechazado, currency)}</b>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {quotesStats.motivosRechazo.map((m, idx) => {
+                  const percentOfLost = quotesStats.rejectedCount > 0 
+                    ? Math.round((m.count / quotesStats.rejectedCount) * 100) 
+                    : 0;
+                  return (
+                    <div key={idx} className="bg-slate-950 p-3 rounded-xl border border-slate-800/80 space-y-1.5">
+                      <div className="flex justify-between items-start text-xs">
+                        <span className="font-bold text-slate-200 leading-snug">{m.reason}</span>
+                        <span className="font-black text-rose-400 text-sm ml-2">{m.count} ({percentOfLost}%)</span>
+                      </div>
+                      <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                        <div 
+                          className="bg-rose-500 h-full rounded-full" 
+                          style={{ width: `${percentOfLost}%` }}
+                        ></div>
+                      </div>
+                      <div className="text-[11px] text-slate-400 text-right">
+                        Monto: <b>{formatCurrency(m.amount, currency)}</b>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Filtros y Buscador de la Tabla */}
+          <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[240px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Buscar por cliente, cotización o mueble..."
+                  value={quoteSearch}
+                  onChange={(e) => setQuoteSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              {/* Botones de filtro rápido */}
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
+                <button
+                  onClick={() => setQuoteFilter('all')}
+                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                    quoteFilter === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Todos ({quotesList.length})
+                </button>
+                <button
+                  onClick={() => setQuoteFilter('aprobado')}
+                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                    quoteFilter === 'aprobado' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600 hover:text-emerald-700'
+                  }`}
+                >
+                  ✓ Aprobados ({quotesStats?.approvedCount || 0})
+                </button>
+                <button
+                  onClick={() => setQuoteFilter('no_aprobado')}
+                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                    quoteFilter === 'no_aprobado' ? 'bg-white text-rose-700 shadow-xs' : 'text-slate-600 hover:text-rose-700'
+                  }`}
+                >
+                  ✕ No Aprobados ({quotesStats?.rejectedCount || 0})
+                </button>
+                <button
+                  onClick={() => setQuoteFilter('enviado')}
+                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                    quoteFilter === 'enviado' ? 'bg-white text-cyan-700 shadow-xs' : 'text-slate-600 hover:text-cyan-700'
+                  }`}
+                >
+                  ⏳ En Espera ({quotesStats?.pendingCount || 0})
+                </button>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setActiveView('calculator')}
+              className="bg-amber-600 hover:bg-amber-500 text-white font-bold px-3.5 py-2 rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Nuevo Presupuesto
+            </button>
+          </div>
+
+          {/* Tabla de Presupuestos */}
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4">N° Cotización</th>
+                    <th className="py-3 px-4">Fecha</th>
+                    <th className="py-3 px-4">Cliente</th>
+                    <th className="py-3 px-4">Proyecto / Mueble</th>
+                    <th className="py-3 px-4 text-right">Total Presupuestado</th>
+                    <th className="py-3 px-4 text-center">Estado</th>
+                    <th className="py-3 px-4">Motivo / Notas</th>
+                    <th className="py-3 px-4 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredQuotes.length === 0 ? (
+                    <tr>
+                      <td colSpan="8" className="py-12 text-center text-slate-400 italic">
+                        {loadingQuotes ? 'Cargando presupuestos...' : 'No se encontraron presupuestos con los filtros aplicados.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredQuotes.map((q) => {
+                      const isApproved = q.status === 'aprobado';
+                      const isRejected = q.status === 'no_aprobado' || q.status === 'rechazado';
+                      const isPending = !isApproved && !isRejected;
+
+                      return (
+                        <tr key={q.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="py-3 px-4 font-mono font-bold text-amber-700">
+                            {q.quote_number}
+                          </td>
+                          <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
+                            {formatDate(q.date)}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="font-bold text-slate-900 block">{q.client_name}</span>
+                            {q.client_phone && (
+                              <span className="text-[11px] text-slate-400 block">{q.client_phone}</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-800 max-w-xs truncate" title={q.project_title}>
+                            {q.project_title}
+                          </td>
+                          <td className="py-3 px-4 text-right font-black text-slate-900 text-sm whitespace-nowrap">
+                            {formatCurrency(q.final_price, currency)}
+                          </td>
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
+                            {isApproved && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-300 bg-emerald-950 border border-emerald-400 px-2.5 py-0.5 rounded-full shadow-[0_0_8px_rgba(52,211,153,0.3)]">
+                                <Check className="w-3 h-3" /> Aprobado
+                              </span>
+                            )}
+                            {isRejected && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-black text-rose-300 bg-rose-950 border border-rose-500 px-2.5 py-0.5 rounded-full shadow-[0_0_8px_rgba(244,63,94,0.3)]">
+                                <X className="w-3 h-3" /> No Aprobado
+                              </span>
+                            )}
+                            {isPending && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-black text-cyan-300 bg-cyan-950 border border-cyan-400 px-2.5 py-0.5 rounded-full shadow-[0_0_8px_rgba(6,182,212,0.3)]">
+                                <Clock className="w-3 h-3" /> En Espera
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 max-w-xs">
+                            {isRejected && q.rejection_reason && (
+                              <div className="text-rose-700 font-bold flex items-center gap-1">
+                                <span className="bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded text-[10px]">
+                                  {q.rejection_reason}
+                                </span>
+                              </div>
+                            )}
+                            {q.notes && (
+                              <span className="text-slate-400 text-[11px] truncate block mt-0.5" title={q.notes}>
+                                {q.notes}
+                              </span>
+                            )}
+                            {!isRejected && !q.notes && (
+                              <span className="text-slate-300 italic text-[11px]">-</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {/* Botón Aprobar si está pendiente o no aprobado */}
+                              {!isApproved && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleApproveFromList(q)}
+                                  className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                                  title="Aprobar y Convertir en Pedido de Taller"
+                                >
+                                  <CheckCircle2 className="w-4 h-4" />
+                                </button>
+                              )}
+
+                              {/* Botón No Aprobado si está pendiente */}
+                              {isPending && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRejectFromList(q)}
+                                  className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                  title="Registrar como No Aprobado"
+                                >
+                                  <XCircle className="w-4 h-4" />
+                                </button>
+                              )}
+
+                              {/* Botón Reabrir / Cambiar Motivo si está rechazado */}
+                              {isRejected && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRejectFromList(q)}
+                                  className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                                  title="Editar motivo de rechazo"
+                                >
+                                  <Tag className="w-4 h-4" />
+                                </button>
+                              )}
+
+                              {/* Cargar en Cotizador */}
+                              <button
+                                type="button"
+                                onClick={() => handleLoadQuoteIntoCalculator(q)}
+                                className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                                title="Cargar y editar en el cotizador interactivo"
+                              >
+                                <Calculator className="w-4 h-4" />
+                              </button>
+
+                              {/* Imprimir */}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPrint({
+                                  client_name: q.client_name,
+                                  client_phone: q.client_phone,
+                                  client_address: q.client_address,
+                                  project_title: q.project_title,
+                                  date: q.date,
+                                  valid_days: q.details?.validDays || 15,
+                                  final_price: q.final_price,
+                                  deposit_amount: Math.round(q.final_price * 0.5),
+                                  balance_amount: Math.round(q.final_price * 0.5),
+                                  notes: q.notes,
+                                  items: [{ title: q.project_title, amount: q.final_price }]
+                                })}
+                                className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                                title="Imprimir Presupuesto Formal"
+                              >
+                                <Printer className="w-4 h-4" />
+                              </button>
+
+                              {/* Eliminar */}
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteQuote(q.id, q.quote_number)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                title="Eliminar Presupuesto"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL INTERACTIVO: REGISTRAR PRESUPUESTO NO APROBADO           */}
+      {/* ============================================================== */}
+      {rejectModal.isOpen && (
+        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            
+            {/* Cabecera del Modal */}
+            <div className="bg-rose-950 text-white p-5 flex items-center justify-between border-b border-rose-900/60">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-rose-600 flex items-center justify-center">
+                  <XCircle className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-white">
+                    Registrar Presupuesto No Aprobado
+                  </h3>
+                  <span className="text-[11px] text-rose-300">
+                    Alimentará tu indicador de efectividad comercial y % de aprobación
+                  </span>
+                </div>
+              </div>
+              <button
+                onClick={() => setRejectModal({ ...rejectModal, isOpen: false })}
+                className="text-rose-300 hover:text-white font-bold p-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Contenido del Modal */}
+            <div className="p-6 space-y-4">
+              
+              {/* Resumen del Presupuesto */}
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs space-y-1">
+                <div className="flex justify-between items-center">
+                  <span className="font-mono font-bold text-slate-500">{rejectModal.quoteNumber}</span>
+                  <span className="font-black text-slate-900 text-sm">{formatCurrency(rejectModal.finalPrice, currency)}</span>
+                </div>
+                <div className="font-bold text-slate-800">{rejectModal.projectTitle}</div>
+                <div className="text-slate-500">Cliente: <b>{rejectModal.clientName}</b></div>
+              </div>
+
+              {/* Selección del Motivo de Rechazo */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  ¿Por qué motivo no se aprobó el presupuesto? *
+                </label>
+                <div className="space-y-1.5">
+                  {REJECTION_REASONS.map((r, i) => (
+                    <label 
+                      key={i} 
+                      className={`flex items-center gap-2.5 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                        rejectModal.reason === r 
+                          ? 'bg-rose-50 border-rose-400 font-bold text-rose-900' 
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="rejectionReason"
+                        checked={rejectModal.reason === r}
+                        onChange={() => setRejectModal({ ...rejectModal, reason: r })}
+                        className="accent-rose-600"
+                      />
+                      <span>{r}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Campo para motivo personalizado si eligió "Otro motivo" */}
+              {rejectModal.reason === 'Otro motivo' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Especificar motivo personalizado:
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej: El cliente se mudó de provincia..."
+                    value={rejectModal.customReason}
+                    onChange={(e) => setRejectModal({ ...rejectModal, customReason: e.target.value })}
+                    className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-rose-500"
+                  />
+                </div>
+              )}
+
+              {/* Notas u observaciones */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Notas adicionales / feedback del cliente:
+                </label>
+                <textarea
+                  rows="2"
+                  placeholder="Detalles de la conversación o propuesta rechazada..."
+                  value={rejectModal.notes}
+                  onChange={(e) => setRejectModal({ ...rejectModal, notes: e.target.value })}
+                  className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-rose-500"
+                ></textarea>
+              </div>
+
+            </div>
+
+            {/* Footer con botones de confirmación */}
+            <div className="bg-slate-50 p-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setRejectModal({ ...rejectModal, isOpen: false })}
+                className="bg-white hover:bg-slate-100 text-slate-700 font-semibold px-4 py-2 rounded-lg text-xs border border-slate-300 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRejection}
+                className="bg-rose-600 hover:bg-rose-500 text-white font-bold px-4 py-2 rounded-lg text-xs flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                Confirmar No Aprobado
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}

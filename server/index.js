@@ -1,0 +1,1734 @@
+const express = require('express');
+const cors = require('cors');
+const path = require('path');
+const fs = require('fs');
+const multer = require('multer');
+const {
+  db,
+  runQuery,
+  getQuery,
+  allQuery,
+  initDatabase,
+  dataDir,
+  uploadsDir,
+  blueprintsDir,
+  photosDir,
+  receiptsDir
+} = require('./db');
+
+const app = express();
+const PORT = process.env.PORT || 3001;
+
+app.use(cors());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// Static uploads directory
+app.use('/uploads', express.static(uploadsDir));
+
+// Multer storage configuration
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    let dest = blueprintsDir;
+    if (req.query.type === 'photo') dest = photosDir;
+    else if (req.query.type === 'receipt') dest = receiptsDir;
+    cb(null, dest);
+  },
+  filename: function (req, file, cb) {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e6);
+    const ext = path.extname(file.originalname);
+    const cleanName = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
+    cb(null, `${cleanName}_${uniqueSuffix}${ext}`);
+  }
+});
+
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 50 * 1024 * 1024 } // 50MB
+});
+
+// ==========================================
+// 1. CONFIGURACIÓN Y AJUSTES
+// ==========================================
+app.get('/api/settings', async (req, res) => {
+  try {
+    const rows = await allQuery("SELECT key, value FROM settings");
+    const settings = {};
+    rows.forEach(r => settings[r.key] = r.value);
+    res.json(settings);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/settings', async (req, res) => {
+  try {
+    const updates = req.body;
+    for (const [key, value] of Object.entries(updates)) {
+      await runQuery(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [key, String(value)]
+      );
+    }
+    res.json({ success: true, message: 'Configuración actualizada con éxito' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Backup completo de la base de datos a JSON
+app.get('/api/backup', async (req, res) => {
+  try {
+    const settings = await allQuery("SELECT * FROM settings");
+    const materials = await allQuery("SELECT * FROM materials");
+    const products = await allQuery("SELECT * FROM products");
+    const orders = await allQuery("SELECT * FROM orders");
+    const transactions = await allQuery("SELECT * FROM transactions");
+    const quotes = await allQuery("SELECT * FROM quotes");
+
+    const backupData = {
+      version: '1.0',
+      timestamp: new Date().toISOString(),
+      app: 'Taller Katmandu',
+      data: { settings, materials, products, orders, transactions, quotes }
+    };
+
+    res.setHeader('Content-Disposition', `attachment; filename=backup_taller_katmandu_${Date.now()}.json`);
+    res.setHeader('Content-Type', 'application/json');
+    res.send(JSON.stringify(backupData, null, 2));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Restauración de backup JSON
+app.post('/api/restore', async (req, res) => {
+  try {
+    const { data } = req.body;
+    if (!data) return res.status(400).json({ error: 'Formato de backup inválido' });
+
+    if (data.materials) {
+      await runQuery("DELETE FROM materials");
+      for (const m of data.materials) {
+        await runQuery(
+          `INSERT INTO materials (id, code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [m.id, m.code, m.name, m.category, m.unit, m.unit_cost, m.supplier, m.dimensions, m.stock_quantity, m.min_stock, m.notes, m.updated_at]
+        );
+      }
+    }
+
+    if (data.products) {
+      await runQuery("DELETE FROM products");
+      for (const p of data.products) {
+        await runQuery(
+          `INSERT INTO products (id, code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [p.id, p.code, p.name, p.category, p.description, p.dimensions, p.estimated_hours, p.base_cost, p.sale_price, p.images, p.blueprints, p.cutlist, p.fittings, p.created_at, p.updated_at]
+        );
+      }
+    }
+
+    if (data.orders) {
+      await runQuery("DELETE FROM orders");
+      for (const o of data.orders) {
+        await runQuery(
+          `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at]
+        );
+      }
+    }
+
+    if (data.transactions) {
+      await runQuery("DELETE FROM transactions");
+      for (const t of data.transactions) {
+        await runQuery(
+          `INSERT INTO transactions (id, type, category, amount, date, payment_method, description, order_id, receipt_file, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [t.id, t.type, t.category, t.amount, t.date, t.payment_method, t.description, t.order_id, t.receipt_file, t.created_at]
+        );
+      }
+    }
+
+    res.json({ success: true, message: 'Datos restaurados con éxito' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 2. MATERIALES E INSUMOS
+// ==========================================
+app.get('/api/materials', async (req, res) => {
+  try {
+    const materials = await allQuery("SELECT * FROM materials ORDER BY category, name ASC");
+    res.json(materials);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/materials', async (req, res) => {
+  try {
+    const { code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes } = req.body;
+    const finalCode = code || `MAT-${Date.now().toString().slice(-4)}`;
+    const result = await runQuery(
+      `INSERT INTO materials (code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      [finalCode, name, category, unit, Number(unit_cost) || 0, supplier, dimensions, Number(stock_quantity) || 0, Number(min_stock) || 0, notes]
+    );
+    const created = await getQuery("SELECT * FROM materials WHERE id = ?", [result.lastID]);
+    res.status(201).json(created);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/materials/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes } = req.body;
+    await runQuery(
+      `UPDATE materials SET code=?, name=?, category=?, unit=?, unit_cost=?, supplier=?, dimensions=?, stock_quantity=?, min_stock=?, notes=?, updated_at=datetime('now')
+       WHERE id = ?`,
+      [code, name, category, unit, Number(unit_cost) || 0, supplier, dimensions, Number(stock_quantity) || 0, Number(min_stock) || 0, notes, id]
+    );
+    const updated = await getQuery("SELECT * FROM materials WHERE id = ?", [id]);
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/materials/:id', async (req, res) => {
+  try {
+    await runQuery("DELETE FROM materials WHERE id = ?", [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 3. CATÁLOGO DE PRODUCTOS (PLANOS Y DESPIECES)
+// ==========================================
+app.get('/api/products', async (req, res) => {
+  try {
+    const products = await allQuery("SELECT * FROM products ORDER BY id DESC");
+    const parsed = products.map(p => ({
+      ...p,
+      images: p.images ? JSON.parse(p.images) : [],
+      blueprints: p.blueprints ? JSON.parse(p.blueprints) : [],
+      cutlist: p.cutlist ? JSON.parse(p.cutlist) : [],
+      fittings: p.fittings ? JSON.parse(p.fittings) : []
+    }));
+    res.json(parsed);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/products/:id', async (req, res) => {
+  try {
+    const p = await getQuery("SELECT * FROM products WHERE id = ?", [req.params.id]);
+    if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
+    res.json({
+      ...p,
+      images: p.images ? JSON.parse(p.images) : [],
+      blueprints: p.blueprints ? JSON.parse(p.blueprints) : [],
+      cutlist: p.cutlist ? JSON.parse(p.cutlist) : [],
+      fittings: p.fittings ? JSON.parse(p.fittings) : []
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/products', async (req, res) => {
+  try {
+    const { code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings } = req.body;
+    const finalCode = code || `PRD-${Date.now().toString().slice(-4)}`;
+    const result = await runQuery(
+      `INSERT INTO products (code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+      [
+        finalCode,
+        name,
+        category,
+        description,
+        dimensions,
+        Number(estimated_hours) || 0,
+        Number(base_cost) || 0,
+        Number(sale_price) || 0,
+        JSON.stringify(images || []),
+        JSON.stringify(blueprints || []),
+        JSON.stringify(cutlist || []),
+        JSON.stringify(fittings || [])
+      ]
+    );
+    const created = await getQuery("SELECT * FROM products WHERE id = ?", [result.lastID]);
+    res.status(201).json({
+      ...created,
+      images: JSON.parse(created.images || '[]'),
+      blueprints: JSON.parse(created.blueprints || '[]'),
+      cutlist: JSON.parse(created.cutlist || '[]'),
+      fittings: JSON.parse(created.fittings || '[]')
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/products/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings } = req.body;
+    await runQuery(
+      `UPDATE products SET code=?, name=?, category=?, description=?, dimensions=?, estimated_hours=?, base_cost=?, sale_price=?, images=?, blueprints=?, cutlist=?, fittings=?, updated_at=datetime('now')
+       WHERE id = ?`,
+      [
+        code,
+        name,
+        category,
+        description,
+        dimensions,
+        Number(estimated_hours) || 0,
+        Number(base_cost) || 0,
+        Number(sale_price) || 0,
+        JSON.stringify(images || []),
+        JSON.stringify(blueprints || []),
+        JSON.stringify(cutlist || []),
+        JSON.stringify(fittings || []),
+        id
+      ]
+    );
+    const updated = await getQuery("SELECT * FROM products WHERE id = ?", [id]);
+    res.json({
+      ...updated,
+      images: JSON.parse(updated.images || '[]'),
+      blueprints: JSON.parse(updated.blueprints || '[]'),
+      cutlist: JSON.parse(updated.cutlist || '[]'),
+      fittings: JSON.parse(updated.fittings || '[]')
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/products/:id', async (req, res) => {
+  try {
+    await runQuery("DELETE FROM products WHERE id = ?", [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Subida de Planos o Imágenes para Productos
+app.post('/api/products/:id/upload-blueprint', upload.single('file'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!req.file) return res.status(400).json({ error: 'No se subió ningún archivo' });
+
+    const product = await getQuery("SELECT blueprints FROM products WHERE id = ?", [id]);
+    if (!product) return res.status(404).json({ error: 'Producto no encontrado' });
+
+    const currentBlueprints = product.blueprints ? JSON.parse(product.blueprints) : [];
+    const newBlueprint = {
+      name: req.file.originalname,
+      filename: req.file.filename,
+      path: `/uploads/blueprints/${req.file.filename}`,
+      size: `${(req.file.size / (1024 * 1024)).toFixed(2)} MB`,
+      mimetype: req.file.mimetype,
+      upload_date: new Date().toISOString().slice(0, 10)
+    };
+
+    currentBlueprints.push(newBlueprint);
+
+    await runQuery(
+      "UPDATE products SET blueprints = ?, updated_at = datetime('now') WHERE id = ?",
+      [JSON.stringify(currentBlueprints), id]
+    );
+
+    res.json({ success: true, blueprint: newBlueprint, blueprints: currentBlueprints });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Eliminar plano de producto
+app.delete('/api/products/:id/blueprint/:index', async (req, res) => {
+  try {
+    const { id, index } = req.params;
+    const product = await getQuery("SELECT blueprints FROM products WHERE id = ?", [id]);
+    if (!product) return res.status(404).json({ error: 'Producto no encontrado' });
+
+    const currentBlueprints = product.blueprints ? JSON.parse(product.blueprints) : [];
+    const idx = parseInt(index, 10);
+    if (idx >= 0 && idx < currentBlueprints.length) {
+      const removed = currentBlueprints.splice(idx, 1)[0];
+      // Intentar borrar archivo físico si existe
+      if (removed.filename) {
+        const filePath = path.join(blueprintsDir, removed.filename);
+        if (fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
+      }
+      await runQuery(
+        "UPDATE products SET blueprints = ?, updated_at = datetime('now') WHERE id = ?",
+        [JSON.stringify(currentBlueprints), id]
+      );
+    }
+
+    res.json({ success: true, blueprints: currentBlueprints });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 4. SEGUIMIENTO DE PEDIDOS (PIPELINE / KANBAN)
+// ==========================================
+app.get('/api/orders', async (req, res) => {
+  try {
+    const orders = await allQuery("SELECT * FROM orders ORDER BY id DESC");
+    const parsed = orders.map(o => ({
+      ...o,
+      items: o.items ? JSON.parse(o.items) : [],
+      cutlist: o.cutlist ? JSON.parse(o.cutlist) : [],
+      blueprints: o.blueprints ? JSON.parse(o.blueprints) : []
+    }));
+    res.json(parsed);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/orders/:id', async (req, res) => {
+  try {
+    const o = await getQuery("SELECT * FROM orders WHERE id = ?", [req.params.id]);
+    if (!o) return res.status(404).json({ error: 'Pedido no encontrado' });
+    res.json({
+      ...o,
+      items: o.items ? JSON.parse(o.items) : [],
+      cutlist: o.cutlist ? JSON.parse(o.cutlist) : [],
+      blueprints: o.blueprints ? JSON.parse(o.blueprints) : []
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/orders', async (req, res) => {
+  try {
+    const {
+      order_number,
+      client_name,
+      client_phone,
+      client_email,
+      client_address,
+      title,
+      status,
+      priority,
+      total_price,
+      deposit_paid,
+      estimated_cost,
+      order_date,
+      delivery_date_promised,
+      notes,
+      installation_required,
+      items,
+      cutlist,
+      blueprints
+    } = req.body;
+
+    const total = Number(total_price) || 0;
+    const deposit = Number(deposit_paid) || 0;
+    const balance = Math.max(0, total - deposit);
+    const finalOrderNumber = order_number || `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`;
+
+    const result = await runQuery(
+      `INSERT INTO orders (order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+      [
+        finalOrderNumber,
+        client_name,
+        client_phone,
+        client_email,
+        client_address,
+        title,
+        status || 'presupuesto',
+        priority || 'normal',
+        total,
+        deposit,
+        balance,
+        Number(estimated_cost) || 0,
+        order_date || new Date().toISOString().slice(0, 10),
+        delivery_date_promised || '',
+        notes || '',
+        installation_required ? 1 : 0,
+        JSON.stringify(items || []),
+        JSON.stringify(cutlist || []),
+        JSON.stringify(blueprints || [])
+      ]
+    );
+
+    // Si se registró seña al crear el pedido, crear automáticamente el movimiento de ingreso en caja
+    if (deposit > 0) {
+      await runQuery(
+        `INSERT INTO transactions (type, category, amount, date, payment_method, description, order_id, created_at)
+         VALUES ('ingreso', 'seña_pedido', ?, ?, 'transferencia', ?, ?, datetime('now'))`,
+        [deposit, order_date || new Date().toISOString().slice(0, 10), `Seña inicial por Pedido ${finalOrderNumber} (${client_name})`, result.lastID]
+      );
+    }
+
+    const created = await getQuery("SELECT * FROM orders WHERE id = ?", [result.lastID]);
+    res.status(201).json({
+      ...created,
+      items: JSON.parse(created.items || '[]'),
+      cutlist: JSON.parse(created.cutlist || '[]'),
+      blueprints: JSON.parse(created.blueprints || '[]')
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/orders/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      order_number,
+      client_name,
+      client_phone,
+      client_email,
+      client_address,
+      title,
+      status,
+      priority,
+      total_price,
+      deposit_paid,
+      balance_pending,
+      estimated_cost,
+      order_date,
+      delivery_date_promised,
+      completion_date,
+      notes,
+      installation_required,
+      items,
+      cutlist,
+      blueprints
+    } = req.body;
+
+    const total = Number(total_price) || 0;
+    const deposit = Number(deposit_paid) || 0;
+    const balance = balance_pending !== undefined ? Number(balance_pending) : Math.max(0, total - deposit);
+
+    await runQuery(
+      `UPDATE orders SET order_number=?, client_name=?, client_phone=?, client_email=?, client_address=?, title=?, status=?, priority=?, total_price=?, deposit_paid=?, balance_pending=?, estimated_cost=?, order_date=?, delivery_date_promised=?, completion_date=?, notes=?, installation_required=?, items=?, cutlist=?, blueprints=?, updated_at=datetime('now')
+       WHERE id = ?`,
+      [
+        order_number,
+        client_name,
+        client_phone,
+        client_email,
+        client_address,
+        title,
+        status,
+        priority,
+        total,
+        deposit,
+        balance,
+        Number(estimated_cost) || 0,
+        order_date,
+        delivery_date_promised,
+        completion_date || '',
+        notes,
+        installation_required ? 1 : 0,
+        JSON.stringify(items || []),
+        JSON.stringify(cutlist || []),
+        JSON.stringify(blueprints || []),
+        id
+      ]
+    );
+
+    const updated = await getQuery("SELECT * FROM orders WHERE id = ?", [id]);
+    res.json({
+      ...updated,
+      items: JSON.parse(updated.items || '[]'),
+      cutlist: JSON.parse(updated.cutlist || '[]'),
+      blueprints: JSON.parse(updated.blueprints || '[]')
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Cambiar estado rápido de pedido (para Kanban / botones)
+app.patch('/api/orders/:id/status', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, rejection_reason } = req.body;
+    let extraSql = '';
+    const params = [status];
+    if (status === 'entregado') {
+      extraSql += ", completion_date = date('now')";
+    } else if (status === 'no_aprobado') {
+      extraSql += ", rejected_at = datetime('now'), rejection_reason = ?";
+      params.push(rejection_reason || 'Sin especificar');
+    }
+    params.push(id);
+
+    await runQuery(
+      `UPDATE orders SET status = ? ${extraSql}, updated_at = datetime('now') WHERE id = ?`,
+      params
+    );
+
+    const updated = await getQuery("SELECT * FROM orders WHERE id = ?", [id]);
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Registrar un pago/cobro para un pedido (actualiza seña, saldo y crea transacción)
+app.post('/api/orders/:id/add-payment', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { amount, payment_method, date, description, type } = req.body; // type: 'seña_pedido' | 'saldo_pedido'
+    const order = await getQuery("SELECT * FROM orders WHERE id = ?", [id]);
+    if (!order) return res.status(404).json({ error: 'Pedido no encontrado' });
+
+    const payAmount = Number(amount) || 0;
+    if (payAmount <= 0) return res.status(400).json({ error: 'El monto debe ser mayor a 0' });
+
+    const newDeposit = (Number(order.deposit_paid) || 0) + payAmount;
+    const newBalance = Math.max(0, (Number(order.total_price) || 0) - newDeposit);
+
+    await runQuery(
+      "UPDATE orders SET deposit_paid = ?, balance_pending = ?, updated_at = datetime('now') WHERE id = ?",
+      [newDeposit, newBalance, id]
+    );
+
+    // Crear movimiento de caja
+    await runQuery(
+      `INSERT INTO transactions (type, category, amount, date, payment_method, description, order_id, created_at)
+       VALUES ('ingreso', ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      [
+        type || (newBalance === 0 ? 'saldo_pedido' : 'seña_pedido'),
+        payAmount,
+        date || new Date().toISOString().slice(0, 10),
+        payment_method || 'transferencia',
+        description || `Cobro para Pedido ${order.order_number} (${order.client_name})`,
+        id
+      ]
+    );
+
+    const updatedOrder = await getQuery("SELECT * FROM orders WHERE id = ?", [id]);
+    res.json({
+      success: true,
+      order: {
+        ...updatedOrder,
+        items: JSON.parse(updatedOrder.items || '[]'),
+        cutlist: JSON.parse(updatedOrder.cutlist || '[]'),
+        blueprints: JSON.parse(updatedOrder.blueprints || '[]')
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Subir plano técnico específico para un pedido
+app.post('/api/orders/:id/upload-blueprint', upload.single('file'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!req.file) return res.status(400).json({ error: 'No se subió ningún archivo' });
+
+    const order = await getQuery("SELECT blueprints FROM orders WHERE id = ?", [id]);
+    if (!order) return res.status(404).json({ error: 'Pedido no encontrado' });
+
+    const currentBlueprints = order.blueprints ? JSON.parse(order.blueprints) : [];
+    const newBlueprint = {
+      name: req.file.originalname,
+      filename: req.file.filename,
+      path: `/uploads/blueprints/${req.file.filename}`,
+      size: `${(req.file.size / (1024 * 1024)).toFixed(2)} MB`,
+      mimetype: req.file.mimetype,
+      upload_date: new Date().toISOString().slice(0, 10)
+    };
+
+    currentBlueprints.push(newBlueprint);
+
+    await runQuery(
+      "UPDATE orders SET blueprints = ?, updated_at = datetime('now') WHERE id = ?",
+      [JSON.stringify(currentBlueprints), id]
+    );
+
+    res.json({ success: true, blueprint: newBlueprint, blueprints: currentBlueprints });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/orders/:id', async (req, res) => {
+  try {
+    await runQuery("DELETE FROM orders WHERE id = ?", [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 5. MOVIMIENTOS DE DINERO (CAJA Y FINANZAS)
+// ==========================================
+app.get('/api/transactions', async (req, res) => {
+  try {
+    const { startDate, endDate, category, type, payment_method } = req.query;
+    let query = "SELECT t.*, o.order_number, o.client_name FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE 1=1";
+    const params = [];
+
+    if (startDate) {
+      query += " AND t.date >= ?";
+      params.push(startDate);
+    }
+    if (endDate) {
+      query += " AND t.date <= ?";
+      params.push(endDate);
+    }
+    if (category) {
+      query += " AND t.category = ?";
+      params.push(category);
+    }
+    if (type) {
+      query += " AND t.type = ?";
+      params.push(type);
+    }
+    if (payment_method) {
+      query += " AND t.payment_method = ?";
+      params.push(payment_method);
+    }
+
+    query += " ORDER BY t.date DESC, t.id DESC";
+    const transactions = await allQuery(query, params);
+    res.json(transactions);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/transactions', async (req, res) => {
+  try {
+    const { type, category, amount, date, payment_method, description, order_id } = req.body;
+    const parsedAmount = Number(amount) || 0;
+    if (parsedAmount <= 0) return res.status(400).json({ error: 'El monto debe ser positivo' });
+
+    const result = await runQuery(
+      `INSERT INTO transactions (type, category, amount, date, payment_method, description, order_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      [
+        type,
+        category,
+        parsedAmount,
+        date || new Date().toISOString().slice(0, 10),
+        payment_method || 'efectivo',
+        description || '',
+        order_id ? Number(order_id) : null
+      ]
+    );
+
+    const created = await getQuery(
+      "SELECT t.*, o.order_number, o.client_name FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE t.id = ?",
+      [result.lastID]
+    );
+    res.status(201).json(created);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/transactions/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { type, category, amount, date, payment_method, description, order_id } = req.body;
+    const parsedAmount = Number(amount) || 0;
+    if (parsedAmount <= 0) return res.status(400).json({ error: 'El monto debe ser positivo' });
+
+    await runQuery(
+      `UPDATE transactions SET type=?, category=?, amount=?, date=?, payment_method=?, description=?, order_id=?
+       WHERE id = ?`,
+      [
+        type,
+        category,
+        parsedAmount,
+        date || new Date().toISOString().slice(0, 10),
+        payment_method || 'efectivo',
+        description || '',
+        order_id ? Number(order_id) : null,
+        id
+      ]
+    );
+
+    const updated = await getQuery(
+      "SELECT t.*, o.order_number, o.client_name FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE t.id = ?",
+      [id]
+    );
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/transactions/:id', async (req, res) => {
+  try {
+    await runQuery("DELETE FROM transactions WHERE id = ?", [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 5.1 PROGRAMACIÓN DE COMPRAS
+// ==========================================
+app.get('/api/purchases', async (req, res) => {
+  try {
+    const { status, supplier, priority } = req.query;
+    let query = `
+      SELECT p.*, o.order_number, o.client_name 
+      FROM purchases p 
+      LEFT JOIN orders o ON p.order_id = o.id 
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (status && status !== 'all') {
+      query += " AND p.status = ?";
+      params.push(status);
+    }
+    if (supplier && supplier !== 'all') {
+      query += " AND p.supplier = ?";
+      params.push(supplier);
+    }
+    if (priority && priority !== 'all') {
+      query += " AND p.priority = ?";
+      params.push(priority);
+    }
+
+    query += " ORDER BY p.target_date ASC, p.id DESC";
+    const purchases = await allQuery(query, params);
+    res.json(purchases);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/purchases', async (req, res) => {
+  try {
+    const {
+      item_name,
+      category,
+      quantity,
+      unit,
+      estimated_unit_cost,
+      estimated_total,
+      supplier,
+      target_date,
+      priority,
+      status,
+      notes,
+      order_id
+    } = req.body;
+
+    const qty = Number(quantity) || 1;
+    const unitCost = Number(estimated_unit_cost) || 0;
+    const total = Number(estimated_total) || (qty * unitCost);
+
+    const result = await runQuery(
+      `INSERT INTO purchases (item_name, category, quantity, unit, estimated_unit_cost, estimated_total, supplier, target_date, priority, status, notes, order_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      [
+        item_name,
+        category || 'maderas_placas',
+        qty,
+        unit || 'unidad',
+        unitCost,
+        total,
+        supplier || '',
+        target_date || new Date().toISOString().slice(0, 10),
+        priority || 'normal',
+        status || 'pendiente',
+        notes || '',
+        order_id ? Number(order_id) : null
+      ]
+    );
+
+    const created = await getQuery(
+      "SELECT p.*, o.order_number, o.client_name FROM purchases p LEFT JOIN orders o ON p.order_id = o.id WHERE p.id = ?",
+      [result.lastID]
+    );
+    res.status(201).json(created);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/purchases/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      item_name,
+      category,
+      quantity,
+      unit,
+      estimated_unit_cost,
+      estimated_total,
+      supplier,
+      target_date,
+      priority,
+      status,
+      notes,
+      order_id
+    } = req.body;
+
+    const qty = Number(quantity) || 1;
+    const unitCost = Number(estimated_unit_cost) || 0;
+    const total = Number(estimated_total) || (qty * unitCost);
+
+    await runQuery(
+      `UPDATE purchases 
+       SET item_name=?, category=?, quantity=?, unit=?, estimated_unit_cost=?, estimated_total=?, supplier=?, target_date=?, priority=?, status=?, notes=?, order_id=?
+       WHERE id = ?`,
+      [
+        item_name,
+        category,
+        qty,
+        unit,
+        unitCost,
+        total,
+        supplier,
+        target_date,
+        priority,
+        status,
+        notes,
+        order_id ? Number(order_id) : null,
+        id
+      ]
+    );
+
+    const updated = await getQuery(
+      "SELECT p.*, o.order_number, o.client_name FROM purchases p LEFT JOIN orders o ON p.order_id = o.id WHERE p.id = ?",
+      [id]
+    );
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Marcar compra como realizada y opcionalmente registrar gasto en caja
+app.post('/api/purchases/:id/mark-purchased', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { actual_amount, payment_method, date, register_expense } = req.body;
+
+    const purchase = await getQuery("SELECT * FROM purchases WHERE id = ?", [id]);
+    if (!purchase) return res.status(404).json({ error: 'Compra no encontrada' });
+
+    const finalAmount = Number(actual_amount) || Number(purchase.estimated_total) || 0;
+    const purchaseDate = date || new Date().toISOString().slice(0, 10);
+    let txId = null;
+
+    if (register_expense && finalAmount > 0) {
+      const txResult = await runQuery(
+        `INSERT INTO transactions (type, category, amount, date, payment_method, description, order_id, created_at)
+         VALUES ('egreso', ?, ?, ?, ?, ?, ?, datetime('now'))`,
+        [
+          purchase.category || 'maderas_placas',
+          finalAmount,
+          purchaseDate,
+          payment_method || 'transferencia',
+          `Compra de ${purchase.item_name} ${purchase.supplier ? `(${purchase.supplier})` : ''}`,
+          purchase.order_id || null
+        ]
+      );
+      txId = txResult.lastID;
+    }
+
+    await runQuery(
+      `UPDATE purchases 
+       SET status = 'comprado', purchased_at = ?, transaction_id = ? 
+       WHERE id = ?`,
+      [purchaseDate, txId, id]
+    );
+
+    const updated = await getQuery(
+      "SELECT p.*, o.order_number, o.client_name FROM purchases p LEFT JOIN orders o ON p.order_id = o.id WHERE p.id = ?",
+      [id]
+    );
+    res.json({ success: true, purchase: updated, transaction_id: txId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/purchases/:id', async (req, res) => {
+  try {
+    await runQuery("DELETE FROM purchases WHERE id = ?", [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 5.B. COSTOS INDIRECTOS & CARGA FABRIL (OVERHEAD / CIF)
+// ==========================================
+app.get('/api/overhead', async (req, res) => {
+  try {
+    const items = await allQuery("SELECT * FROM overhead_items ORDER BY category ASC, id ASC");
+    
+    // Obtener parámetros de capacidad de taller de settings
+    const settingsRows = await allQuery("SELECT key, value FROM settings");
+    const settingsMap = {};
+    settingsRows.forEach(r => { settingsMap[r.key] = r.value; });
+
+    const workers = Number(settingsMap.workshop_workers_count) || 2;
+    const dailyHours = Number(settingsMap.workshop_daily_hours) || 8;
+    const monthlyDays = Number(settingsMap.workshop_monthly_days) || 21;
+    const efficiency = Number(settingsMap.workshop_efficiency_percent) || 82;
+    const hourlyRate = Number(settingsMap.hourly_workshop_rate) || 8500;
+
+    // Calcular costos totales y subtotales por categoría
+    let totalMonthlyOverhead = 0;
+    const byCategory = {
+      alquiler: 0,
+      servicios: 0,
+      amortizaciones: 0,
+      insumos_indirectos: 0,
+      mantenimiento: 0,
+      otros: 0
+    };
+
+    items.forEach(item => {
+      const cost = Number(item.monthly_cost) || 0;
+      totalMonthlyOverhead += cost;
+      if (byCategory[item.category] !== undefined) {
+        byCategory[item.category] += cost;
+      } else {
+        byCategory.otros += cost;
+      }
+    });
+
+    // Cálculos de Capacidad Productiva y Tasa de Carga Fabril
+    const grossMonthlyHours = workers * dailyHours * monthlyDays;
+    const productiveMonthlyHours = Math.round((grossMonthlyHours * (efficiency / 100)) * 10) / 10;
+    const hourlyOverheadRate = productiveMonthlyHours > 0 
+      ? Math.round(totalMonthlyOverhead / productiveMonthlyHours) 
+      : 0;
+    
+    const monthlyLaborBudget = productiveMonthlyHours * hourlyRate;
+    const overheadPercentOnLabor = monthlyLaborBudget > 0
+      ? Math.round((totalMonthlyOverhead / monthlyLaborBudget) * 1000) / 10
+      : 0;
+
+    res.json({
+      items,
+      summary: {
+        totalMonthlyOverhead,
+        byCategory,
+        capacity: {
+          workers,
+          dailyHours,
+          monthlyDays,
+          efficiency,
+          hourlyRate
+        },
+        grossMonthlyHours,
+        productiveMonthlyHours,
+        hourlyOverheadRate,
+        overheadPercentOnLabor,
+        monthlyLaborBudget
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/overhead', async (req, res) => {
+  try {
+    const { category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes } = req.body;
+    let cost = Number(monthly_cost) || 0;
+
+    // Si es amortización y vienen los valores de compra y vida útil, calcular costo mensual automático
+    const pv = Number(purchase_value) || 0;
+    const uy = Number(useful_years) || 0;
+    const sv = Number(salvage_value) || 0;
+    if (category === 'amortizaciones' && pv > 0 && uy > 0) {
+      cost = Math.round((pv - sv) / (uy * 12));
+    }
+
+    const result = await runQuery(
+      `INSERT INTO overhead_items (category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      [
+        category || 'otros',
+        name,
+        cost,
+        pv,
+        uy,
+        sv,
+        notes || ''
+      ]
+    );
+
+    const created = await getQuery("SELECT * FROM overhead_items WHERE id = ?", [result.lastID]);
+    res.status(201).json(created);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/overhead/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes } = req.body;
+    let cost = Number(monthly_cost) || 0;
+
+    const pv = Number(purchase_value) || 0;
+    const uy = Number(useful_years) || 0;
+    const sv = Number(salvage_value) || 0;
+    if (category === 'amortizaciones' && pv > 0 && uy > 0) {
+      cost = Math.round((pv - sv) / (uy * 12));
+    }
+
+    await runQuery(
+      `UPDATE overhead_items 
+       SET category = ?, name = ?, monthly_cost = ?, purchase_value = ?, useful_years = ?, salvage_value = ?, notes = ?
+       WHERE id = ?`,
+      [
+        category,
+        name,
+        cost,
+        pv,
+        uy,
+        sv,
+        notes || '',
+        id
+      ]
+    );
+
+    const updated = await getQuery("SELECT * FROM overhead_items WHERE id = ?", [id]);
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/overhead/:id', async (req, res) => {
+  try {
+    await runQuery("DELETE FROM overhead_items WHERE id = ?", [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Actualizar parámetros de capacidad productiva de taller
+app.post('/api/overhead/capacity', async (req, res) => {
+  try {
+    const { workers, daily_hours, monthly_days, efficiency_percent } = req.body;
+
+    if (workers !== undefined) {
+      await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('workshop_workers_count', ?)", [String(workers)]);
+    }
+    if (daily_hours !== undefined) {
+      await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('workshop_daily_hours', ?)", [String(daily_hours)]);
+    }
+    if (monthly_days !== undefined) {
+      await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('workshop_monthly_days', ?)", [String(monthly_days)]);
+    }
+    if (efficiency_percent !== undefined) {
+      await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('workshop_efficiency_percent', ?)", [String(efficiency_percent)]);
+    }
+
+    // Recalcular y actualizar fixed_monthly_costs y hourly_overhead_rate
+    const items = await allQuery("SELECT monthly_cost FROM overhead_items");
+    const totalOverhead = items.reduce((sum, i) => sum + (Number(i.monthly_cost) || 0), 0);
+
+    const w = Number(workers) || 2;
+    const dh = Number(daily_hours) || 8;
+    const md = Number(monthly_days) || 21;
+    const eff = Number(efficiency_percent) || 82;
+    const prodHours = (w * dh * md * (eff / 100)) || 1;
+    const hourlyRate = Math.round(totalOverhead / prodHours);
+
+    await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('fixed_monthly_costs', ?)", [String(totalOverhead)]);
+    await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('hourly_overhead_rate', ?)", [String(hourlyRate)]);
+
+    res.json({
+      success: true,
+      totalOverhead,
+      productiveHours: prodHours,
+      hourlyOverheadRate: hourlyRate
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Sincronizar Carga Fabril calculada con Cotizador de Presupuestos
+app.post('/api/overhead/sync-estimator', async (req, res) => {
+  try {
+    const items = await allQuery("SELECT monthly_cost FROM overhead_items");
+    const totalOverhead = items.reduce((sum, i) => sum + (Number(i.monthly_cost) || 0), 0);
+
+    const settingsRows = await allQuery("SELECT key, value FROM settings");
+    const map = {};
+    settingsRows.forEach(r => { map[r.key] = r.value; });
+
+    const w = Number(map.workshop_workers_count) || 2;
+    const dh = Number(map.workshop_daily_hours) || 8;
+    const md = Number(map.workshop_monthly_days) || 21;
+    const eff = Number(map.workshop_efficiency_percent) || 82;
+    const prodHours = (w * dh * md * (eff / 100)) || 1;
+    const hourlyRate = Math.round(totalOverhead / prodHours);
+
+    await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('fixed_monthly_costs', ?)", [String(totalOverhead)]);
+    await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('hourly_overhead_rate', ?)", [String(hourlyRate)]);
+
+    res.json({
+      success: true,
+      message: 'Carga fabril y costos fijos sincronizados exitosamente con el cotizador de presupuestos',
+      totalOverhead,
+      hourlyOverheadRate: hourlyRate
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+
+// ==========================================
+// 6. POSICIÓN ECONÓMICA Y FINANCIERA (DASHBOARD)
+// ==========================================
+app.get('/api/financial-position', async (req, res) => {
+  try {
+    // 1. Resumen de Dinero Real en Caja / Finanzas
+    const totalsByType = await allQuery(`
+      SELECT 
+        type,
+        payment_method,
+        SUM(amount) as total
+      FROM transactions
+      GROUP BY type, payment_method
+    `);
+
+    let totalIngresos = 0;
+    let totalEgresos = 0;
+    const balanceByMethod = {
+      efectivo: 0,
+      transferencia: 0,
+      mercadopago: 0,
+      cheque: 0,
+      otro: 0
+    };
+
+    totalsByType.forEach(r => {
+      const amt = Number(r.total) || 0;
+      if (r.type === 'ingreso') {
+        totalIngresos += amt;
+        balanceByMethod[r.payment_method] = (balanceByMethod[r.payment_method] || 0) + amt;
+      } else {
+        totalEgresos += amt;
+        balanceByMethod[r.payment_method] = (balanceByMethod[r.payment_method] || 0) - amt;
+      }
+    });
+
+    const saldoTotalCaja = totalIngresos - totalEgresos;
+
+    // 2. Cuentas a Cobrar (Saldos pendientes de pedidos activos o entregados impagos)
+    const pendingOrders = await allQuery(`
+      SELECT 
+        COUNT(*) as count,
+        SUM(balance_pending) as total_a_cobrar,
+        SUM(total_price) as total_pedidos_activos
+      FROM orders
+      WHERE status NOT IN ('cancelado', 'presupuesto', 'no_aprobado') AND balance_pending > 0
+    `);
+
+    const totalCuentasACobrar = Number(pendingOrders[0]?.total_a_cobrar) || 0;
+
+    // 3. Posición Económica (Ingresos Devengados vs Costos de Producción y Gastos Fijos)
+    const settingsRows = await allQuery("SELECT key, value FROM settings");
+    const settings = {};
+    settingsRows.forEach(r => settings[r.key] = r.value);
+    const fixedMonthlyCosts = Number(settings.fixed_monthly_costs) || 450000;
+
+    // Desglose de Gastos por Categoría
+    const expensesByCategory = await allQuery(`
+      SELECT category, SUM(amount) as total
+      FROM transactions
+      WHERE type = 'egreso'
+      GROUP BY category
+      ORDER BY total DESC
+    `);
+
+    // Ingresos y Egresos agrupados por Mes (Últimos 6 meses)
+    const monthlyHistory = await allQuery(`
+      SELECT 
+        strftime('%Y-%m', date) as month,
+        SUM(CASE WHEN type = 'ingreso' THEN amount ELSE 0 END) as ingresos,
+        SUM(CASE WHEN type = 'egreso' THEN amount ELSE 0 END) as egresos
+      FROM transactions
+      GROUP BY month
+      ORDER BY month ASC
+    `);
+
+    // Margen Bruto estimado sobre pedidos confirmados/entregados
+    const productionEconomics = await allQuery(`
+      SELECT 
+        SUM(total_price) as total_ventas,
+        SUM(estimated_cost) as total_costo_directo
+      FROM orders
+      WHERE status NOT IN ('cancelado', 'presupuesto', 'no_aprobado')
+    `);
+
+    const ventasDevengadas = Number(productionEconomics[0]?.total_ventas) || 0;
+    const costosDirectosDevengados = Number(productionEconomics[0]?.total_costo_directo) || 0;
+    const margenBrutoDevengado = ventasDevengadas - costosDirectosDevengados;
+    const margenBrutoPorcentaje = ventasDevengadas > 0 ? (margenBrutoDevengado / ventasDevengadas) * 100 : 0;
+
+    // Punto de equilibrio mensual estimado: Costos Fijos / Margen de Contribución %
+    const contributionMargin = margenBrutoPorcentaje > 0 ? (margenBrutoPorcentaje / 100) : 0.40;
+    const breakEvenSales = contributionMargin > 0 ? (fixedMonthlyCosts / contributionMargin) : 0;
+
+    // Rentabilidad Neta Real del Negocio (Total Ingresos reales - Total Egresos reales)
+    const resultadoNetoOperativo = saldoTotalCaja;
+    const rentabilidadSobreIngresos = totalIngresos > 0 ? ((saldoTotalCaja / totalIngresos) * 100) : 0;
+
+    // Conteo de pedidos por estado para el pipeline
+    const ordersByStatus = await allQuery(`
+      SELECT status, COUNT(*) as count, SUM(total_price) as total_amount
+      FROM orders
+      GROUP BY status
+    `);
+
+    // 4. Indicadores Comerciales y Tasa de Presupuestos Aprobados (Win Rate)
+    const allQuotes = await allQuery("SELECT * FROM quotes ORDER BY id DESC");
+    const totalQuotes = allQuotes.length;
+    const approvedQuotes = allQuotes.filter(q => q.status === 'aprobado');
+    const rejectedQuotes = allQuotes.filter(q => q.status === 'no_aprobado' || q.status === 'rechazado');
+    const pendingQuotes = allQuotes.filter(q => !['aprobado', 'no_aprobado', 'rechazado'].includes(q.status));
+
+    const totalCotizado = allQuotes.reduce((sum, q) => sum + (Number(q.final_price) || 0), 0);
+    const montoAprobado = approvedQuotes.reduce((sum, q) => sum + (Number(q.final_price) || 0), 0);
+    const montoRechazado = rejectedQuotes.reduce((sum, q) => sum + (Number(q.final_price) || 0), 0);
+    const montoPendiente = pendingQuotes.reduce((sum, q) => sum + (Number(q.final_price) || 0), 0);
+
+    const totalDecididos = approvedQuotes.length + rejectedQuotes.length;
+    const tasaAprobacion = totalDecididos > 0 
+      ? Math.round((approvedQuotes.length / totalDecididos) * 1000) / 10 
+      : 0;
+    const tasaAprobacionTotal = totalQuotes > 0 
+      ? Math.round((approvedQuotes.length / totalQuotes) * 1000) / 10 
+      : 0;
+
+    // Desglose de motivos de no aprobación
+    const motivosMap = {};
+    rejectedQuotes.forEach(q => {
+      const reason = q.rejection_reason || 'Sin especificar';
+      if (!motivosMap[reason]) {
+        motivosMap[reason] = { reason, count: 0, amount: 0 };
+      }
+      motivosMap[reason].count += 1;
+      motivosMap[reason].amount += (Number(q.final_price) || 0);
+    });
+    const motivosRechazo = Object.values(motivosMap).sort((a, b) => b.count - a.count);
+
+    const quotesStats = {
+      totalQuotes,
+      approvedCount: approvedQuotes.length,
+      rejectedCount: rejectedQuotes.length,
+      pendingCount: pendingQuotes.length,
+      totalCotizado,
+      montoAprobado,
+      montoRechazado,
+      montoPendiente,
+      tasaAprobacion,
+      tasaAprobacionTotal,
+      motivosRechazo
+    };
+
+    res.json({
+      financiera: {
+        saldoTotalDisponible: saldoTotalCaja,
+        totalIngresos,
+        totalEgresos,
+        saldoPorMedio: balanceByMethod,
+        cuentasACobrar: totalCuentasACobrar,
+        pedidosPendientesCobro: pendingOrders[0]?.count || 0,
+        liquidezInmediata: (balanceByMethod.efectivo || 0) + (balanceByMethod.transferencia || 0) + (balanceByMethod.mercadopago || 0)
+      },
+      economica: {
+        ventasTotalesDevengadas: ventasDevengadas,
+        costosDirectosEstimados: costosDirectosDevengados,
+        margenBrutoTotal: margenBrutoDevengado,
+        margenBrutoPorcentaje: Math.round(margenBrutoPorcentaje * 10) / 10,
+        gastosFijosMensualesEstimados: fixedMonthlyCosts,
+        puntoDeEquilibrioMensual: Math.round(breakEvenSales),
+        resultadoNetoCaja: resultadoNetoOperativo,
+        rentabilidadSobreVentas: Math.round(rentabilidadSobreIngresos * 10) / 10,
+        desgloseEgresos: expensesByCategory,
+        historicoMensual: monthlyHistory
+      },
+      pipeline: {
+        estados: ordersByStatus
+      },
+      comercial: quotesStats
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 7. COTIZADOR Y PRESUPUESTOS (QUOTES)
+// ==========================================
+app.get('/api/quotes', async (req, res) => {
+  try {
+    const quotes = await allQuery("SELECT * FROM quotes ORDER BY id DESC");
+    const parsed = quotes.map(q => ({
+      ...q,
+      details: q.details ? JSON.parse(q.details) : {}
+    }));
+    res.json(parsed);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Estadísticas de presupuestos (Win Rate, montos, motivos de rechazo)
+app.get('/api/quotes/stats', async (req, res) => {
+  try {
+    const allQuotes = await allQuery("SELECT * FROM quotes ORDER BY id DESC");
+    const totalQuotes = allQuotes.length;
+    const approvedQuotes = allQuotes.filter(q => q.status === 'aprobado');
+    const rejectedQuotes = allQuotes.filter(q => q.status === 'no_aprobado' || q.status === 'rechazado');
+    const pendingQuotes = allQuotes.filter(q => !['aprobado', 'no_aprobado', 'rechazado'].includes(q.status));
+
+    const totalCotizado = allQuotes.reduce((sum, q) => sum + (Number(q.final_price) || 0), 0);
+    const montoAprobado = approvedQuotes.reduce((sum, q) => sum + (Number(q.final_price) || 0), 0);
+    const montoRechazado = rejectedQuotes.reduce((sum, q) => sum + (Number(q.final_price) || 0), 0);
+    const montoPendiente = pendingQuotes.reduce((sum, q) => sum + (Number(q.final_price) || 0), 0);
+
+    const totalDecididos = approvedQuotes.length + rejectedQuotes.length;
+    const tasaAprobacion = totalDecididos > 0 
+      ? Math.round((approvedQuotes.length / totalDecididos) * 1000) / 10 
+      : 0;
+    const tasaAprobacionTotal = totalQuotes > 0 
+      ? Math.round((approvedQuotes.length / totalQuotes) * 1000) / 10 
+      : 0;
+
+    const motivosMap = {};
+    rejectedQuotes.forEach(q => {
+      const reason = q.rejection_reason || 'Sin especificar';
+      if (!motivosMap[reason]) {
+        motivosMap[reason] = { reason, count: 0, amount: 0 };
+      }
+      motivosMap[reason].count += 1;
+      motivosMap[reason].amount += (Number(q.final_price) || 0);
+    });
+    const motivosRechazo = Object.values(motivosMap).sort((a, b) => b.count - a.count);
+
+    res.json({
+      totalQuotes,
+      approvedCount: approvedQuotes.length,
+      rejectedCount: rejectedQuotes.length,
+      pendingCount: pendingQuotes.length,
+      totalCotizado,
+      montoAprobado,
+      montoRechazado,
+      montoPendiente,
+      tasaAprobacion,
+      tasaAprobacionTotal,
+      motivosRechazo
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/quotes', async (req, res) => {
+  try {
+    const {
+      quote_number,
+      client_name,
+      client_phone,
+      client_address,
+      project_title,
+      date,
+      valid_until,
+      materials_cost,
+      hardware_cost,
+      labor_cost,
+      overhead_cost,
+      total_cost,
+      markup_percent,
+      subtotal,
+      discount_amount,
+      final_price,
+      status,
+      details,
+      notes,
+      rejection_reason
+    } = req.body;
+
+    const finalNumber = quote_number || `COT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+    const finalStatus = status || 'enviado';
+    let rejectedAt = null;
+    let approvedAt = null;
+
+    if (finalStatus === 'no_aprobado' || finalStatus === 'rechazado') {
+      rejectedAt = new Date().toISOString().slice(0, 10);
+    } else if (finalStatus === 'aprobado') {
+      approvedAt = new Date().toISOString().slice(0, 10);
+    }
+
+    const result = await runQuery(
+      `INSERT INTO quotes (quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, rejection_reason, rejected_at, approved_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      [
+        finalNumber,
+        client_name,
+        client_phone,
+        client_address,
+        project_title,
+        date || new Date().toISOString().slice(0, 10),
+        valid_until || '',
+        Number(materials_cost) || 0,
+        Number(hardware_cost) || 0,
+        Number(labor_cost) || 0,
+        Number(overhead_cost) || 0,
+        Number(total_cost) || 0,
+        Number(markup_percent) || 40,
+        Number(subtotal) || 0,
+        Number(discount_amount) || 0,
+        Number(final_price) || 0,
+        finalStatus,
+        JSON.stringify(details || {}),
+        notes || '',
+        rejection_reason || null,
+        rejectedAt,
+        approvedAt
+      ]
+    );
+
+    const created = await getQuery("SELECT * FROM quotes WHERE id = ?", [result.lastID]);
+    res.status(201).json({
+      ...created,
+      details: JSON.parse(created.details || '{}')
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Modificar presupuesto existente
+app.put('/api/quotes/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      client_name,
+      client_phone,
+      client_address,
+      project_title,
+      date,
+      valid_until,
+      materials_cost,
+      hardware_cost,
+      labor_cost,
+      overhead_cost,
+      total_cost,
+      markup_percent,
+      subtotal,
+      discount_amount,
+      final_price,
+      status,
+      details,
+      notes,
+      rejection_reason
+    } = req.body;
+
+    await runQuery(
+      `UPDATE quotes 
+       SET client_name=?, client_phone=?, client_address=?, project_title=?, date=?, valid_until=?, materials_cost=?, hardware_cost=?, labor_cost=?, overhead_cost=?, total_cost=?, markup_percent=?, subtotal=?, discount_amount=?, final_price=?, status=?, details=?, notes=?, rejection_reason=?
+       WHERE id = ?`,
+      [
+        client_name,
+        client_phone,
+        client_address,
+        project_title,
+        date,
+        valid_until,
+        Number(materials_cost) || 0,
+        Number(hardware_cost) || 0,
+        Number(labor_cost) || 0,
+        Number(overhead_cost) || 0,
+        Number(total_cost) || 0,
+        Number(markup_percent) || 40,
+        Number(subtotal) || 0,
+        Number(discount_amount) || 0,
+        Number(final_price) || 0,
+        status,
+        JSON.stringify(details || {}),
+        notes || '',
+        rejection_reason || null,
+        id
+      ]
+    );
+
+    const updated = await getQuery("SELECT * FROM quotes WHERE id = ?", [id]);
+    res.json({
+      ...updated,
+      details: JSON.parse(updated.details || '{}')
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Actualizar estado de presupuesto (Aprobado, No Aprobado con motivo, etc.)
+app.patch('/api/quotes/:id/status', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, rejection_reason } = req.body;
+    let extraSql = '';
+    const params = [status];
+
+    if (status === 'no_aprobado' || status === 'rechazado') {
+      extraSql = ", rejected_at = datetime('now'), rejection_reason = ?";
+      params.push(rejection_reason || 'Sin especificar');
+    } else if (status === 'aprobado') {
+      extraSql = ", approved_at = datetime('now'), rejection_reason = NULL";
+    }
+    params.push(id);
+
+    await runQuery(`UPDATE quotes SET status = ? ${extraSql} WHERE id = ?`, params);
+
+    const updated = await getQuery("SELECT * FROM quotes WHERE id = ?", [id]);
+    res.json({
+      ...updated,
+      details: JSON.parse(updated.details || '{}')
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Eliminar presupuesto
+app.delete('/api/quotes/:id', async (req, res) => {
+  try {
+    await runQuery("DELETE FROM quotes WHERE id = ?", [req.params.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Convertir presupuesto aprobado directamente en pedido de producción
+app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const quote = await getQuery("SELECT * FROM quotes WHERE id = ?", [id]);
+    if (!quote) return res.status(404).json({ error: 'Presupuesto no encontrado' });
+
+    const orderNumber = `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`;
+    const details = quote.details ? JSON.parse(quote.details) : {};
+
+    // Actualizar estado del presupuesto a aprobado
+    await runQuery("UPDATE quotes SET status = 'aprobado', approved_at = datetime('now') WHERE id = ?", [id]);
+
+    // Crear pedido
+    const orderResult = await runQuery(
+      `INSERT INTO orders (order_number, client_name, client_phone, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'confirmado', 'normal', ?, ?, ?, ?, date('now'), ?, ?, 1, ?, ?, ?, datetime('now'), datetime('now'))`,
+      [
+        orderNumber,
+        quote.client_name,
+        quote.client_phone,
+        quote.client_address,
+        quote.project_title,
+        quote.final_price,
+        Math.round(quote.final_price * 0.5), // 50% seña
+        Math.round(quote.final_price * 0.5), // 50% saldo
+        quote.total_cost,
+        new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10), // +25 días
+        `Generado automáticamente desde presupuesto formal ${quote.quote_number}.\n${quote.notes || ''}`,
+        JSON.stringify(details.items || [{ name: quote.project_title, qty: 1 }]),
+        JSON.stringify(details.cutlist || []),
+        JSON.stringify([])
+      ]
+    );
+
+    const newOrder = await getQuery("SELECT * FROM orders WHERE id = ?", [orderResult.lastID]);
+    res.json({
+      success: true,
+      message: 'Presupuesto aprobado y convertido en Pedido de Producción con éxito',
+      order: {
+        ...newOrder,
+        items: JSON.parse(newOrder.items || '[]'),
+        cutlist: JSON.parse(newOrder.cutlist || '[]'),
+        blueprints: JSON.parse(newOrder.blueprints || '[]')
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Healthcheck para Railway / monitoreo
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// Serve frontend in production
+const distDir = path.join(__dirname, '..', 'client', 'dist');
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.use((req, res, next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api') && !req.path.startsWith('/uploads')) {
+      return res.sendFile(path.join(distDir, 'index.html'));
+    }
+    next();
+  });
+}
+
+
+// Iniciar servidor y base de datos
+async function startServer() {
+  await initDatabase();
+  const HOST = process.env.HOST || '0.0.0.0';
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`=======================================================`);
+    console.log(`  Taller Katmandú - Servidor Backend Activo`);
+    console.log(`  Puerto: http://${HOST}:${PORT}`);
+    console.log(`  Base de datos: SQLite en ${dataDir}`);
+    console.log(`=======================================================`);
+  });
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.log(`Puerto ${PORT} ya en uso. Una instancia del servidor ya está activa.`);
+    } else {
+      console.error('Error en el servidor:', err);
+    }
+  });
+}
+
+startServer().catch(err => {
+  console.error('Error al iniciar el servidor:', err);
+});

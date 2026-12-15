@@ -1,0 +1,85 @@
+{
+  "name": "taller-katmandu",
+  "version": "1.0.0",
+  "description": "Sistema Integral de Gestión de Carpintería y Muebles a Medida",
+  "author": "Taller Katmandú",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "app": "electron .",
+    "build:client": "cd client && npm run build",
+    "build": "cd client && npm run build",
+    "dist": "npm run build:client && electron-builder --win nsis",
+    "dist:dir": "npm run build:client && electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.tallerkatmandu.app",
+    "productName": "Taller Katmandú",
+    "copyright": "Copyright © 2026 Taller Katmandú",
+    "directories": {
+      "output": "dist-installer"
+    },
+    "files": [
+      "electron/**/*",
+      "server/**/*",
+      "client/dist/**/*",
+      "data/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "data",
+        "to": "data",
+        "filter": [
+          "taller_katmandu.db"
+        ]
+      }
+    ],
+    "asar": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Taller Katmandú",
+      "uninstallDisplayName": "Taller Katmandú - Desinstalar",
+      "installerIcon": "electron/icon.ico",
+      "uninstallerIcon": "electron/icon.ico"
+    }
+  },
+  "keywords": [
+    "carpinteria",
+    "muebles",
+    "gestion",
+    "taller"
+  ],
+  "license": "ISC",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "dependencies": {
+    "body-parser": "^2.3.0",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "multer": "^2.4.0",
+    "sqlite3": "^6.0.1"
+  },
+  "devDependencies": {
+    "electron": "^44.7.2",
+    "electron-builder": "^26.15.3",
+    "png-to-ico": "^3.0.2",
+    "sharp": "^0.35.5"
+  }
+}

@@ -1,0 +1,371 @@
+import React, { useState, useEffect } from 'react';
+import Navbar from './components/Navbar';
+import Dashboard from './components/Dashboard';
+import OrdersPipeline from './components/OrdersPipeline';
+import Catalog from './components/Catalog';
+import CostEstimator from './components/CostEstimator';
+import CashFlow from './components/CashFlow';
+import FinancialPosition from './components/FinancialPosition';
+import MaterialsSettings from './components/MaterialsSettings';
+import PurchasesPlanner from './components/PurchasesPlanner';
+import OverheadCalculator from './components/OverheadCalculator';
+import CutOptimizerModal from './components/CutOptimizerModal';
+import OrderFormModal from './components/OrderFormModal';
+import TransactionModal from './components/TransactionModal';
+import PrintQuoteModal from './components/PrintQuoteModal';
+import PrintCutlistModal from './components/PrintCutlistModal';
+import PrintOrderDossierModal from './components/PrintOrderDossierModal';
+import PrintDeliveryReceiptModal from './components/PrintDeliveryReceiptModal';
+import { api } from './services/api';
+import { Hammer, Loader2, AlertCircle } from 'lucide-react';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Tema Claro / Oscuro con persistencia
+  const [darkMode, setDarkMode] = useState(() => {
+    const saved = localStorage.getItem('tk_theme');
+    if (saved) return saved === 'dark';
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+
+  useEffect(() => {
+    if (darkMode) {
+      document.documentElement.classList.add('dark');
+      localStorage.setItem('tk_theme', 'dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+      localStorage.setItem('tk_theme', 'light');
+    }
+  }, [darkMode]);
+
+  const toggleDarkMode = () => setDarkMode(prev => !prev);
+
+  // Datos del Taller
+  const [orders, setOrders] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [materials, setMaterials] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [purchases, setPurchases] = useState([]);
+  const [settings, setSettings] = useState({});
+  const [summary, setSummary] = useState(null);
+
+  // Modales Globales
+  const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
+  const [editingOrder, setEditingOrder] = useState(null);
+  const [cloningProduct, setCloningProduct] = useState(null);
+
+  const [isTxModalOpen, setIsTxModalOpen] = useState(false);
+  const [txInitialType, setTxInitialType] = useState('ingreso');
+  const [editingTransaction, setEditingTransaction] = useState(null);
+
+  const [printingQuote, setPrintingQuote] = useState(null);
+  const [printingCutlist, setPrintingCutlist] = useState(null);
+  const [printingDossier, setPrintingDossier] = useState(null);
+  const [printingDeliveryReceipt, setPrintingDeliveryReceipt] = useState(null);
+  const [optimizingCutlist, setOptimizingCutlist] = useState(null); // { title, cutlist }
+
+  // Cargar todos los datos
+  const loadAllData = async () => {
+    try {
+      const [ord, prod, mat, tx, setts, fin, pur] = await Promise.all([
+        api.getOrders(),
+        api.getProducts(),
+        api.getMaterials(),
+        api.getTransactions(),
+        api.getSettings(),
+        api.getFinancialPosition(),
+        api.getPurchases()
+      ]);
+
+      setOrders(ord);
+      setProducts(prod);
+      setMaterials(mat);
+      setTransactions(tx);
+      setSettings(setts);
+      setSummary(fin);
+      setPurchases(pur || []);
+      setError(null);
+    } catch (err) {
+      console.error('Error al cargar datos:', err);
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAllData();
+  }, []);
+
+  // Handlers para abrir modales
+  const handleOpenNewOrder = (product = null) => {
+    setEditingOrder(null);
+    setCloningProduct(product);
+    setIsOrderModalOpen(true);
+  };
+
+  const handleOpenEditOrder = (order) => {
+    setCloningProduct(null);
+    setEditingOrder(order);
+    setIsOrderModalOpen(true);
+  };
+
+  const handleOpenNewTransaction = (type = 'ingreso') => {
+    setEditingTransaction(null);
+    setTxInitialType(type);
+    setIsTxModalOpen(true);
+  };
+
+  const handleOpenEditTransaction = (tx) => {
+    setEditingTransaction(tx);
+    setTxInitialType(tx.type || 'ingreso');
+    setIsTxModalOpen(true);
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center text-white p-4">
+        <div className="w-16 h-16 rounded-2xl bg-amber-600 flex items-center justify-center shadow-2xl mb-4 animate-bounce">
+          <Hammer className="w-9 h-9 text-amber-100" />
+        </div>
+        <h1 className="text-xl font-black text-amber-400 tracking-wider">TALLER KATMANDÚ</h1>
+        <p className="text-slate-400 text-xs mt-1">Cargando sistema de carpintería y finanzas...</p>
+        <Loader2 className="w-6 h-6 text-amber-500 animate-spin mt-4" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-100/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200">
+      
+      {/* Contenedor no-print: se oculta por completo durante la impresión para evitar encimamientos */}
+      <div className="no-print flex-1 flex flex-col">
+        {/* Navbar Superior con Navegación y Saldos */}
+        <Navbar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        summary={summary}
+        settings={settings}
+        darkMode={darkMode}
+        toggleDarkMode={toggleDarkMode}
+      />
+
+      {/* Contenedor Principal */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        
+        {error && (
+          <div className="mb-6 p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-xl text-rose-800 dark:text-rose-300 text-xs flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              <span><b>Error de conexión:</b> {error}</span>
+            </div>
+            <button
+              onClick={loadAllData}
+              className="font-bold underline hover:text-rose-900 dark:hover:text-rose-200 cursor-pointer"
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
+
+        {/* Tab 1: Tablero General */}
+        {activeTab === 'dashboard' && (
+          <Dashboard
+            summary={summary}
+            orders={orders}
+            transactions={transactions}
+            setActiveTab={setActiveTab}
+            onNewOrder={() => handleOpenNewOrder()}
+            onNewTransaction={handleOpenNewTransaction}
+            settings={settings}
+          />
+        )}
+
+        {/* Tab 2: Seguimiento de Pedidos (Kanban / Producción) */}
+        {activeTab === 'orders' && (
+          <OrdersPipeline
+            orders={orders}
+            onRefresh={loadAllData}
+            onNewOrder={() => handleOpenNewOrder()}
+            onEditOrder={handleOpenEditOrder}
+            settings={settings}
+            onPrintCutlist={(order) => setPrintingCutlist(order)}
+            onPrintDossier={(order) => setPrintingDossier(order)}
+            onPrintDeliveryReceipt={(order) => setPrintingDeliveryReceipt(order)}
+            onOptimizeCutlist={(title, cutlist) => setOptimizingCutlist({ title, cutlist })}
+          />
+        )}
+
+        {/* Tab: Programador de Compras */}
+        {activeTab === 'purchases' && (
+          <PurchasesPlanner
+            purchases={purchases}
+            orders={orders}
+            materials={materials}
+            settings={settings}
+            onRefresh={loadAllData}
+          />
+        )}
+
+        {/* Tab 3: Catálogo de Productos y Planos */}
+        {activeTab === 'catalog' && (
+          <Catalog
+            products={products}
+            materials={materials}
+            onRefresh={loadAllData}
+            onCloneToOrder={(prod) => {
+              handleOpenNewOrder(prod);
+            }}
+            settings={settings}
+            onOptimizeCutlist={(title, cutlist) => setOptimizingCutlist({ title, cutlist })}
+          />
+        )}
+
+        {/* Tab 4: Costos & Cotizador */}
+        {activeTab === 'estimator' && (
+          <CostEstimator
+            materials={materials}
+            settings={settings}
+            onRefresh={loadAllData}
+            onOpenPrintQuote={(quote) => setPrintingQuote(quote)}
+          />
+        )}
+
+        {/* Tab: Costos Indirectos & Carga Fabril */}
+        {activeTab === 'overhead' && (
+          <OverheadCalculator
+            settings={settings}
+            onRefreshSettings={loadAllData}
+          />
+        )}
+
+        {/* Tab 5: Movimientos de Caja */}
+        {activeTab === 'cashflow' && (
+          <CashFlow
+            transactions={transactions}
+            orders={orders}
+            onRefresh={loadAllData}
+            settings={settings}
+            onNewTransaction={handleOpenNewTransaction}
+            onEditTransaction={handleOpenEditTransaction}
+          />
+        )}
+
+        {/* Tab 6: Posición Económica y Financiera */}
+        {activeTab === 'financial' && (
+          <FinancialPosition
+            summary={summary}
+            settings={settings}
+          />
+        )}
+
+        {/* Tab 7: Insumos & Configuración */}
+        {activeTab === 'materials' && (
+          <MaterialsSettings
+            materials={materials}
+            settings={settings}
+            onRefresh={loadAllData}
+          />
+        )}
+
+      </main>
+
+      {/* Footer Discreto */}
+      <footer className="bg-slate-900 text-slate-400 text-xs py-4 border-t border-slate-800 no-print mt-auto">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-amber-400">{settings?.business_name || 'Taller Katmandú'}</span>
+            <span>• Gestión Integral para Carpintería de Muebles a Medida</span>
+          </div>
+          <div className="text-[11px] text-slate-500">
+            Aplicación de Escritorio para Windows • Base de Datos Local SQLite
+          </div>
+        </div>
+      </footer>
+      </div>
+
+      {/* Modal Crear / Editar Pedido */}
+      {isOrderModalOpen && (
+        <OrderFormModal
+          order={editingOrder}
+          initialProduct={cloningProduct}
+          settings={settings}
+          onClose={() => {
+            setIsOrderModalOpen(false);
+            setEditingOrder(null);
+            setCloningProduct(null);
+          }}
+          onSave={loadAllData}
+        />
+      )}
+
+      {/* Modal Imprimir Presupuesto Formal Cliente */}
+      {printingQuote && (
+        <PrintQuoteModal
+          quoteData={printingQuote}
+          settings={settings}
+          onClose={() => setPrintingQuote(null)}
+        />
+      )}
+
+      {/* Modal Imprimir Hoja de Taller / Despiece de Banco */}
+      {printingCutlist && (
+        <PrintCutlistModal
+          order={printingCutlist}
+          settings={settings}
+          onClose={() => setPrintingCutlist(null)}
+        />
+      )}
+
+      {/* Modal Optimizador de Corte 2D para Placas */}
+      {optimizingCutlist && (
+        <CutOptimizerModal
+          cutlist={optimizingCutlist.cutlist}
+          furnitureTitle={optimizingCutlist.title}
+          materials={materials}
+          settings={settings}
+          onClose={() => setOptimizingCutlist(null)}
+        />
+      )}
+
+      {/* Modal Registrar / Modificar Movimiento de Caja */}
+      {isTxModalOpen && (
+        <TransactionModal
+          isOpen={isTxModalOpen}
+          transaction={editingTransaction}
+          initialType={txInitialType}
+          orders={orders}
+          settings={settings}
+          onClose={() => {
+            setIsTxModalOpen(false);
+            setEditingTransaction(null);
+          }}
+          onSave={loadAllData}
+        />
+      )}
+
+      {/* Modal Imprimir Ficha Completa / Legajo de Carpeta Física del Pedido */}
+      {printingDossier && (
+        <PrintOrderDossierModal
+          order={printingDossier}
+          transactions={transactions}
+          settings={settings}
+          onClose={() => setPrintingDossier(null)}
+        />
+      )}
+
+      {/* Modal Imprimir Remito de Entrega Duplicado (A4 Monocromático) */}
+      {printingDeliveryReceipt && (
+        <PrintDeliveryReceiptModal
+          order={printingDeliveryReceipt}
+          settings={settings}
+          onClose={() => setPrintingDeliveryReceipt(null)}
+        />
+      )}
+
+    </div>
+  );
+}
