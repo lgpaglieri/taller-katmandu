@@ -456,6 +456,66 @@ app.post('/api/restore', async (req, res) => {
   }
 });
 
+// Vaciar por completo la base de datos operativa y archivos subidos (dejando el sistema limpio listo para producción)
+app.post('/api/db/clear', async (req, res) => {
+  try {
+    await runQuery("PRAGMA foreign_keys = OFF");
+    await runQuery("BEGIN TRANSACTION");
+
+    try {
+      const operationalTables = [
+        'transactions',
+        'purchases',
+        'orders',
+        'quotes',
+        'products',
+        'materials',
+        'overhead_items'
+      ];
+      for (const table of operationalTables) {
+        await runQuery(`DELETE FROM ${table}`);
+      }
+      try {
+        await runQuery("DELETE FROM sqlite_sequence");
+      } catch {}
+
+      // Mantener ajustes mínimos limpios y marcar skip_demo_seed=true para que no se re-cargue demo al reiniciar
+      await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('skip_demo_seed', 'true')");
+      await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('fixed_monthly_costs', '0')");
+      await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('hourly_overhead_rate', '0')");
+
+      await runQuery("COMMIT");
+    } catch (txErr) {
+      await runQuery("ROLLBACK");
+      throw txErr;
+    } finally {
+      await runQuery("PRAGMA foreign_keys = ON");
+    }
+
+    // Limpiar archivos subidos de prueba en blueprints, photos y receipts
+    let removedFiles = 0;
+    for (const dir of [blueprintsDir, photosDir, receiptsDir]) {
+      if (fs.existsSync(dir)) {
+        for (const file of fs.readdirSync(dir)) {
+          if (file.startsWith('.')) continue;
+          try {
+            fs.unlinkSync(path.join(dir, file));
+            removedFiles++;
+          } catch {}
+        }
+      }
+    }
+
+    res.json({
+      success: true,
+      message: 'Base de datos vaciada por completo. Todos los registros y archivos adjuntos fueron eliminados.',
+      removedFiles
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ==========================================
 // 2. MATERIALES E INSUMOS
 // ==========================================

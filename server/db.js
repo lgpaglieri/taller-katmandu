@@ -302,6 +302,29 @@ async function seedInitialData() {
     console.log('Configuración predeterminada inicializada.');
   }
 
+  // Asegurar claves base de capacidad y dólar aunque no se carguen datos de muestra
+  const baseKeys = [
+    ['workshop_workers_count', '2'],
+    ['workshop_daily_hours', '8'],
+    ['workshop_monthly_days', '21'],
+    ['workshop_efficiency_percent', '82'],
+    ['hourly_overhead_rate', '0'],
+    ['usd_exchange_rate', '1200']
+  ];
+  for (const [k, v] of baseKeys) {
+    const existing = await getQuery("SELECT value FROM settings WHERE key = ?", [k]);
+    if (!existing) {
+      await runQuery("INSERT INTO settings (key, value) VALUES (?, ?)", [k, v]);
+    }
+  }
+
+  // Si la base fue vaciada intencionalmente, NO volver a insertar datos de demostración
+  const skipSeed = await getQuery("SELECT value FROM settings WHERE key = 'skip_demo_seed'");
+  if (skipSeed && skipSeed.value === 'true') {
+    console.log('Modo base limpia activo (skip_demo_seed=true): no se cargan datos de demostración.');
+    return;
+  }
+
   // Check materials
   const matCount = await getQuery("SELECT COUNT(*) as count FROM materials");
   if (matCount.count === 0) {
