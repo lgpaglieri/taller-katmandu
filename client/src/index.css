@@ -2,33 +2,94 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Paleta de marca KMND (Taller Katmandú): verde bosque artesanal y papel natural */
+/* Paleta oficial Taller Katmandú (KMND):
+   - Tierra Oscura: #463a2c
+   - Cedro / Madera: #6d4023
+   - Verde Pino: #3a4537
+   - Pizarra Montaña: #496566
+   - Gris Piedra: #bcbcba
+*/
 @theme {
-  --color-amber-50: #f3f6f1;
-  --color-amber-100: #e2ebe0;
-  --color-amber-200: #c5d7c1;
-  --color-amber-300: #9ebd98;
-  --color-amber-400: #7da677;
-  --color-amber-500: #3d5d39;
-  --color-amber-600: #2d462a;
-  --color-amber-700: #243821;
-  --color-amber-800: #1d2e1b;
-  --color-amber-900: #162415;
-  --color-amber-950: #0e180d;
+  /* Acento principal: Cedro / Madera (#6d4023) y Tierra Oscura (#463a2c) */
+  --color-amber-50: #f7f3ef;
+  --color-amber-100: #ede3da;
+  --color-amber-200: #d9c3b2;
+  --color-amber-300: #c49e83;
+  --color-amber-400: #b0805e;
+  --color-amber-500: #855130;
+  --color-amber-600: #6d4023;
+  --color-amber-700: #59341d;
+  --color-amber-800: #463a2c;
+  --color-amber-900: #332a20;
+  --color-amber-950: #211b14;
+
+  /* Verde Pino (#3a4537) para estados positivos, caja e ingresos */
+  --color-emerald-50: #f2f4f1;
+  --color-emerald-100: #e0e5de;
+  --color-emerald-200: #c1ccc0;
+  --color-emerald-300: #99ad97;
+  --color-emerald-400: #7d967a;
+  --color-emerald-500: #4d5d49;
+  --color-emerald-600: #3a4537;
+  --color-emerald-700: #2f382d;
+  --color-emerald-800: #252c23;
+  --color-emerald-900: #1c221b;
+  --color-emerald-950: #131712;
+
+  /* Pizarra Montaña / Teal (#496566) para estados activos, taller e info */
+  --color-blue-50: #f1f5f5;
+  --color-blue-100: #dce5e5;
+  --color-blue-200: #b8cccc;
+  --color-blue-300: #8eadad;
+  --color-blue-400: #739596;
+  --color-blue-500: #597a7b;
+  --color-blue-600: #496566;
+  --color-blue-700: #3b5253;
+  --color-blue-800: #2e4041;
+  --color-blue-900: #223031;
+  --color-blue-950: #162021;
+
+  --color-sky-50: #f1f5f5;
+  --color-sky-100: #dce5e5;
+  --color-sky-200: #b8cccc;
+  --color-sky-300: #8eadad;
+  --color-sky-400: #739596;
+  --color-sky-500: #597a7b;
+  --color-sky-600: #496566;
+  --color-sky-700: #3b5253;
+  --color-sky-800: #2e4041;
+  --color-sky-900: #223031;
+  --color-sky-950: #162021;
+
+  /* Escala neutra derivada de Gris Piedra (#bcbcba) y Tierra Oscura (#463a2c) */
+  --color-slate-50: #f5f5f3;
+  --color-slate-100: #eaeae8;
+  --color-slate-200: #d6d6d4;
+  --color-slate-300: #bcbcba;
+  --color-slate-400: #93908b;
+  --color-slate-500: #6e6961;
+  --color-slate-600: #574f45;
+  --color-slate-700: #463a2c;
+  --color-slate-800: #332b21;
+  --color-slate-900: #26211a;
+  --color-slate-950: #181511;
 }
 
 @layer base {
   :root {
-    --primary-wood: #2d462a;
-    --primary-wood-dark: #1d2e1b;
-    --accent-amber: #3d5d39;
-    --kmnd-paper: #e8e3d8;
-    --kmnd-forest: #2a4027;
+    --kmnd-bark: #463a2c;
+    --kmnd-cedar: #6d4023;
+    --kmnd-pine: #3a4537;
+    --kmnd-teal: #496566;
+    --kmnd-stone: #bcbcba;
+    --primary-wood: #6d4023;
+    --primary-wood-dark: #463a2c;
+    --accent-amber: #6d4023;
   }
 
   body {
-    background-color: #f4f2ec;
-    color: #1e293b;
+    background-color: #efeeec;
+    color: #26211a;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     margin: 0;
     padding: 0;
@@ -41,88 +102,89 @@
   }
 
   html.dark body {
-    background-color: #0d130f;
-    color: #f1f5f9;
+    background-color: #181511;
+    color: #ecebe8;
   }
 
-  /* Tema Oscuro Real: Superficies profundas, bordes sutiles y textos de alto contraste */
+  /* Tema Oscuro Real con tonos Tierra Oscura (#463a2c) y Piedra (#bcbcba) */
   html.dark .bg-white {
-    background-color: #0f172a !important;
-    color: #f1f5f9;
+    background-color: #231f19 !important;
+    color: #ecebe8;
   }
 
   html.dark .bg-slate-50 {
-    background-color: #090d16 !important;
+    background-color: #1c1914 !important;
   }
 
   html.dark .bg-slate-100 {
-    background-color: #1e293b !important;
+    background-color: #2d2720 !important;
   }
 
   html.dark .border-slate-100 {
-    border-color: #1e293b !important;
+    border-color: #332b21 !important;
   }
 
   html.dark .border-slate-200 {
-    border-color: #334155 !important;
+    border-color: #463a2c !important;
   }
 
   html.dark .border-slate-300 {
-    border-color: #475569 !important;
+    border-color: #584a39 !important;
   }
 
   html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
-    border-color: #1e293b !important;
+    border-color: #332b21 !important;
   }
 
   html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
-    border-color: #334155 !important;
+    border-color: #463a2c !important;
   }
 
   html.dark .text-slate-900,
   html.dark .text-slate-800 {
-    color: #f8fafc !important;
+    color: #f4f3f0 !important;
   }
 
   html.dark .text-slate-700 {
-    color: #e2e8f0 !important;
+    color: #dcdbd8 !important;
   }
 
   html.dark .text-slate-600 {
-    color: #cbd5e1 !important;
+    color: #c6c5c2 !important;
   }
 
   html.dark .text-slate-500 {
-    color: #94a3b8 !important;
+    color: #a6a49f !important;
   }
 
   /* Form controls en modo oscuro */
   html.dark input[type="text"],
+  html.dark input[type="password"],
   html.dark input[type="number"],
   html.dark input[type="date"],
   html.dark input[type="email"],
   html.dark input[type="file"],
   html.dark select,
   html.dark textarea {
-    background-color: #1e293b !important;
-    color: #f1f5f9 !important;
-    border-color: #475569 !important;
+    background-color: #2b251e !important;
+    color: #f4f3f0 !important;
+    border-color: #463a2c !important;
   }
 
   html.dark input::placeholder,
   html.dark textarea::placeholder {
-    color: #64748b !important;
+    color: #8a867f !important;
   }
 
   html.dark select option {
-    background-color: #0f172a !important;
-    color: #f1f5f9 !important;
+    background-color: #231f19 !important;
+    color: #f4f3f0 !important;
   }
 
   /* Tablas y Hover en modo oscuro */
   html.dark tr.hover\:bg-slate-50:hover,
   html.dark tr.hover\:bg-amber-50\/30:hover {
-    background-color: #1e293b80 !important;
+    background-color: #332b2180 !important;
   }
 
   #root {
@@ -163,11 +225,11 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 /* BARRA DE DESPLAZAMIENTO HORIZONTAL ULTRA VISIBLE (Kanban y Tablas) */
 .kanban-scrollbar {
   scrollbar-width: auto;
-  scrollbar-color: #2d462a #e2e8f0;
+  scrollbar-color: #6d4023 #d6d6d4;
 }
 
 html.dark .kanban-scrollbar {
-  scrollbar-color: #7da677 #1e293b;
+  scrollbar-color: #b0805e #2b251e;
 }
 
 .kanban-scrollbar::-webkit-scrollbar {
@@ -176,37 +238,37 @@ html.dark .kanban-scrollbar {
 }
 
 .kanban-scrollbar::-webkit-scrollbar-track {
-  background: #e2e8f0 !important;
+  background: #e5e5e3 !important;
   border-radius: 8px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #bcbcba;
   margin: 0 4px;
 }
 
 html.dark .kanban-scrollbar::-webkit-scrollbar-track {
-  background: #1e293b !important;
+  background: #2b251e !important;
   border-radius: 8px;
-  border: 1px solid #334155;
+  border: 1px solid #463a2c;
 }
 
 .kanban-scrollbar::-webkit-scrollbar-thumb {
-  background: #2d462a !important;
+  background: #6d4023 !important;
   border-radius: 8px;
-  border: 2px solid #f4f2ec;
+  border: 2px solid #efeeec;
   cursor: grab;
 }
 
 html.dark .kanban-scrollbar::-webkit-scrollbar-thumb {
-  background: #7da677 !important;
+  background: #b0805e !important;
   border-radius: 8px;
-  border: 2px solid #0f172a;
+  border: 2px solid #181511;
 }
 
 .kanban-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #1d2e1b !important;
+  background: #463a2c !important;
 }
 
 html.dark .kanban-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #9ebd98 !important;
+  background: #c49e83 !important;
 }
 
 /* Optimizaciones de impresión */

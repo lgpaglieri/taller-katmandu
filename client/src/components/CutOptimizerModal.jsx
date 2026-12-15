@@ -392,10 +392,10 @@ export default function CutOptimizerModal({
             {/* Botón Imprimir Placa Actual */}
             <button
               onClick={() => handlePrintA4(false)}
-              className="bg-[#d6d1c6] hover:bg-[#e8e3d8] text-[#1d2e1b] font-black text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md hover:shadow-lg transition-all active:scale-95 border-2 border-[#9ebd98]"
+              className="bg-[#bcbcba] hover:bg-[#d6d6d4] text-[#26211a] font-black text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md hover:shadow-lg transition-all active:scale-95 border-2 border-[#6d4023]"
               title="Imprimir plano de la placa actual en hoja A4 horizontal"
             >
-              <Printer className="w-4 h-4 text-[#1d2e1b]" />
+              <Printer className="w-4 h-4 text-[#26211a]" />
               <span>Imprimir Placa {currentSheet ? currentSheet.index : 1} en A4</span>
             </button>
 

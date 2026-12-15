@@ -184,17 +184,17 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#142013] flex flex-col items-center justify-center text-white p-4">
-        <div className="w-20 h-20 rounded-2xl overflow-hidden shadow-2xl mb-4 border-2 border-[#d6d1c6]/60 bg-[#d6d1c6] animate-pulse">
+      <div className="min-h-screen bg-gradient-to-br from-[#26211a] via-[#3a4537] to-[#496566] flex flex-col items-center justify-center text-white p-4">
+        <div className="w-20 h-20 rounded-2xl overflow-hidden shadow-2xl mb-4 border-2 border-[#bcbcba]/80 bg-[#d6d1c6] animate-pulse">
           <img
             src="/logo-kmnd.png"
             alt="Taller Katmandú KMND"
             className="w-full h-full object-cover"
           />
         </div>
-        <h1 className="text-xl font-black text-[#e8e3d8] tracking-wider">TALLER KATMANDÚ</h1>
-        <p className="text-amber-300/80 text-xs mt-1">Cargando sistema de carpintería y finanzas...</p>
-        <Loader2 className="w-6 h-6 text-amber-300 animate-spin mt-4" />
+        <h1 className="text-xl font-black text-[#f4f3f0] tracking-wider">TALLER KATMANDÚ</h1>
+        <p className="text-[#bcbcba] text-xs mt-1">Cargando sistema de carpintería y finanzas...</p>
+        <Loader2 className="w-6 h-6 text-[#c49e83] animate-spin mt-4" />
       </div>
     );
   }
@@ -342,14 +342,14 @@ export default function App() {
       </main>
 
       {/* Footer Discreto */}
-      <footer className="bg-[#162215] text-slate-400 text-xs py-4 border-t border-amber-900/50 no-print mt-auto">
+      <footer className="bg-[#3a4537] text-[#bcbcba] text-xs py-4 border-t border-[#463a2c] no-print mt-auto">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <img src="/logo-kmnd-light.png" alt="KMND" className="w-6 h-6 object-contain opacity-90" />
-            <span className="font-bold text-[#e8e3d8]">{settings?.business_name || 'Taller Katmandú'}</span>
+            <span className="font-bold text-[#f4f3f0]">{settings?.business_name || 'Taller Katmandú'}</span>
             <span>• Gestión Integral para Carpintería de Muebles a Medida</span>
           </div>
-          <div className="text-[11px] text-amber-300/70">
+          <div className="text-[11px] text-[#bcbcba]/80">
             KMND • Sistema Online con Base de Datos Persistente
           </div>
         </div>

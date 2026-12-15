@@ -121,14 +121,14 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
       <aside
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        className={`fixed top-0 left-0 bottom-0 w-72 bg-[#162215] text-white shadow-2xl z-50 flex flex-col border-r border-amber-800/40 transition-transform duration-300 ease-out select-none ${
+        className={`fixed top-0 left-0 bottom-0 w-72 bg-[#3a4537] text-white shadow-2xl z-50 flex flex-col border-r border-[#463a2c] transition-transform duration-300 ease-out select-none ${
           isVisible ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         {/* Cabecera del Menú Lateral */}
-        <div className="p-4 border-b border-amber-900/50 flex items-center justify-between bg-[#111a10]">
+        <div className="p-4 border-b border-[#463a2c] flex items-center justify-between bg-[#2d362b]">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl overflow-hidden shadow-md border border-[#d6d1c6]/50 bg-[#d6d1c6] shrink-0">
+            <div className="w-11 h-11 rounded-xl overflow-hidden shadow-md border border-[#bcbcba]/70 bg-[#d6d1c6] shrink-0">
               <img
                 src="/logo-kmnd.png"
                 alt="KMND"
@@ -137,11 +137,11 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="font-black text-sm tracking-wide text-[#e8e3d8]">
+                <span className="font-black text-sm tracking-wide text-[#f4f3f0]">
                   {settings?.business_name || 'TALLER KATMANDÚ'}
                 </span>
               </div>
-              <p className="text-[10px] text-amber-300/80 font-medium">
+              <p className="text-[10px] text-[#bcbcba] font-medium">
                 {settings?.tagline || 'KMND • Carpintería a Medida'}
               </p>
             </div>
@@ -232,31 +232,31 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
         </div>
 
         {/* Resumen Financiero Rápido en Sidebar */}
-        <div className="p-3 border-t border-slate-800 bg-slate-950/60 space-y-2">
-          <div className="text-[10px] uppercase font-bold text-slate-400 px-1">
+        <div className="p-3 border-t border-[#463a2c] bg-[#2d362b] space-y-2">
+          <div className="text-[10px] uppercase font-bold text-[#bcbcba] px-1">
             Estado Rápido de Caja
           </div>
 
-          <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800 flex items-center justify-between text-xs">
-            <span className="text-slate-400">Disponible:</span>
-            <span className="font-extrabold text-emerald-400">
+          <div className="bg-[#232a21] p-2.5 rounded-xl border border-[#463a2c] flex items-center justify-between text-xs">
+            <span className="text-[#bcbcba]">Disponible:</span>
+            <span className="font-extrabold text-[#99ad97]">
               {formatCurrency(summary?.financiera?.saldoTotalDisponible || 0, currency)}
             </span>
           </div>
 
-          <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800 flex items-center justify-between text-xs">
-            <span className="text-slate-400">A Cobrar:</span>
-            <span className="font-extrabold text-amber-400">
+          <div className="bg-[#232a21] p-2.5 rounded-xl border border-[#463a2c] flex items-center justify-between text-xs">
+            <span className="text-[#bcbcba]">A Cobrar:</span>
+            <span className="font-extrabold text-[#c49e83]">
               {formatCurrency(summary?.financiera?.cuentasACobrar || 0, currency)}
             </span>
           </div>
         </div>
 
         {/* Pie del Menú: Botón Tema y Cerrar Sesión */}
-        <div className="p-3 border-t border-slate-800 bg-slate-950 space-y-2">
+        <div className="p-3 border-t border-[#463a2c] bg-[#252c23] space-y-2">
           <button
             onClick={toggleDarkMode}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold cursor-pointer transition-colors shadow-xs"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[#463a2c] hover:bg-[#574837] text-[#f4f3f0] border border-[#bcbcba]/25 text-xs font-semibold cursor-pointer transition-colors shadow-xs"
           >
             {darkMode ? (
               <>
@@ -285,7 +285,7 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
       </aside>
 
       {/* 5. BARRA SUPERIOR COMPACTA Y MODERNA */}
-      <header className="bg-[#162215] text-white shadow-md sticky top-0 z-30 border-b border-amber-800/40">
+      <header className="bg-[#3a4537] text-white shadow-md sticky top-0 z-30 border-b border-[#463a2c]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-14">
             
@@ -295,7 +295,7 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
               <button
                 onMouseEnter={handleMouseEnter}
                 onClick={() => setIsSidebarOpen(prev => !prev)}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs shadow-sm shadow-amber-950/40 cursor-pointer transition-all duration-150"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#6d4023] hover:bg-[#855130] text-white font-bold text-xs shadow-sm cursor-pointer transition-all duration-150 border border-[#b0805e]/40"
                 title="Pasa el cursor o haz clic para abrir el menú lateral"
               >
                 <Menu className="w-4 h-4" />
@@ -305,20 +305,20 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
               {/* Emblema KMND */}
               <button
                 onClick={() => setActiveTab('dashboard')}
-                className="w-9 h-9 rounded-lg overflow-hidden border border-[#d6d1c6]/50 bg-[#d6d1c6] shadow-xs shrink-0 cursor-pointer hover:scale-105 transition-transform"
+                className="w-9 h-9 rounded-lg overflow-hidden border border-[#bcbcba]/70 bg-[#d6d1c6] shadow-xs shrink-0 cursor-pointer hover:scale-105 transition-transform"
                 title="Ir al Tablero General - Taller Katmandú (KMND)"
               >
                 <img src="/logo-kmnd.png" alt="KMND" className="w-full h-full object-cover" />
               </button>
 
               {/* Título de la Sección Actual */}
-              <div className="flex items-center gap-2 pl-2 border-l border-amber-900/60">
-                <CurrentIcon className="w-4 h-4 text-amber-300 shrink-0" />
+              <div className="flex items-center gap-2 pl-2 border-l border-[#bcbcba]/30">
+                <CurrentIcon className="w-4 h-4 text-[#c49e83] shrink-0" />
                 <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-sm text-[#f4f2ec] tracking-wide">
+                  <span className="font-extrabold text-sm text-[#f4f3f0] tracking-wide">
                     {currentItem.label}
                   </span>
-                  <span className="hidden md:inline text-[11px] text-amber-200/70 font-normal">
+                  <span className="hidden md:inline text-[11px] text-[#bcbcba] font-normal">
                     — {currentItem.desc}
                   </span>
                 </div>
