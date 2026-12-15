@@ -1,5 +1,5 @@
 # Etapa 1: Compilar frontend React + Vite
-FROM node:22-bookworm-slim AS client-builder
+FROM node:22-trixie-slim AS client-builder
 WORKDIR /app/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
@@ -7,13 +7,13 @@ COPY client/ ./
 RUN npm run build
 
 # Etapa 2: Instalar solo dependencias de producción del servidor (omite Electron)
-FROM node:22-bookworm AS server-deps
+FROM node:22-trixie AS server-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # Etapa 3: Imagen final liviana para producción en Railway
-FROM node:22-bookworm-slim AS production
+FROM node:22-trixie-slim AS production
 WORKDIR /app
 
 ENV NODE_ENV=production
