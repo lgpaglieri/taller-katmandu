@@ -51,6 +51,11 @@ export const api = {
   getSqliteDownloadUrl: () => `${BASE_URL}/db/download-sqlite`,
   getBackupUrl: () => `${BASE_URL}/backup`,
   restoreBackup: (data) => request('/restore', { method: 'POST', body: JSON.stringify({ data }) }),
+  listBackups: () => request('/backups/list'),
+  runBackupNow: () => request('/backups/run-now', { method: 'POST' }),
+  getSavedBackupDownloadUrl: (filename) => `${BASE_URL}/backups/download/${encodeURIComponent(filename)}`,
+  restoreSavedBackup: (filename) => request(`/backups/restore/${encodeURIComponent(filename)}`, { method: 'POST' }),
+  deleteSavedBackup: (filename) => request(`/backups/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
 
   // Materiales
   getMaterials: () => request('/materials'),

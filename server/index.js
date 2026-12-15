@@ -14,7 +14,8 @@ const {
   uploadsDir,
   blueprintsDir,
   photosDir,
-  receiptsDir
+  receiptsDir,
+  backupsDir
 } = require('./db');
 
 const app = express();
@@ -477,25 +478,353 @@ app.post('/api/uploads/restore-file', (req, res) => {
   }
 });
 
+// ==========================================
+// 1.1 BACKUP AUTOMÁTICO DIARIO A LAS 00:00 HS (ARGENTINA)
+// ==========================================
+const BACKUP_TIMEZONE = process.env.BACKUP_TIMEZONE || 'America/Argentina/Buenos_Aires';
+const BACKUP_RETENTION_DAYS = Math.max(7, Number(process.env.BACKUP_RETENTION_DAYS) || 30);
+const SAFE_BACKUP_FILENAME_RE = /^backup_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9A-Za-z_-]+\.json$/;
+
+function getLocalTimeParts(date = new Date(), timeZone = BACKUP_TIMEZONE) {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  });
+  const parts = {};
+  for (const p of formatter.formatToParts(date)) {
+    if (p.type !== 'literal') parts[p.type] = p.value;
+  }
+  return {
+    year: parts.year,
+    month: parts.month,
+    day: parts.day,
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+    dateKey: `${parts.year}-${parts.month}-${parts.day}`,
+    timeKey: `${parts.hour}-${parts.minute}-${parts.second}`
+  };
+}
+
+async function buildBackupPayload(trigger = 'manual') {
+  const settings = await allQuery("SELECT * FROM settings");
+  const materials = await allQuery("SELECT * FROM materials");
+  const products = await allQuery("SELECT * FROM products");
+  const orders = await allQuery("SELECT * FROM orders");
+  const transactions = await allQuery("SELECT * FROM transactions");
+  const quotes = await allQuery("SELECT * FROM quotes");
+  const purchases = await allQuery("SELECT * FROM purchases");
+  const overhead_items = await allQuery("SELECT * FROM overhead_items");
+
+  return {
+    version: '2.0',
+    timestamp: new Date().toISOString(),
+    trigger,
+    timezone: BACKUP_TIMEZONE,
+    app: 'Taller Katmandu',
+    data: { settings, materials, products, orders, transactions, quotes, purchases, overhead_items }
+  };
+}
+
+async function restoreBackupData(data) {
+  await runQuery("PRAGMA foreign_keys = OFF");
+  await runQuery("BEGIN TRANSACTION");
+
+  try {
+    if (Array.isArray(data.settings)) {
+      await runQuery("DELETE FROM settings");
+      for (const s of data.settings) {
+        await runQuery(
+          `INSERT INTO settings (key, value) VALUES (?, ?)`,
+          [s.key, s.value]
+        );
+      }
+    }
+
+    if (Array.isArray(data.materials)) {
+      await runQuery("DELETE FROM materials");
+      for (const m of data.materials) {
+        await runQuery(
+          `INSERT INTO materials (id, code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [m.id, m.code, m.name, m.category, m.unit, m.unit_cost, m.supplier, m.dimensions, m.stock_quantity, m.min_stock, m.notes, m.updated_at]
+        );
+      }
+    }
+
+    if (Array.isArray(data.products)) {
+      await runQuery("DELETE FROM products");
+      for (const p of data.products) {
+        await runQuery(
+          `INSERT INTO products (id, code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [p.id, p.code, p.name, p.category, p.description, p.dimensions, p.estimated_hours, p.base_cost, p.sale_price, p.images, p.blueprints, p.cutlist, p.fittings, p.created_at, p.updated_at]
+        );
+      }
+    }
+
+    if (Array.isArray(data.orders)) {
+      await runQuery("DELETE FROM orders");
+      for (const o of data.orders) {
+        await runQuery(
+          `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at, rejection_reason, rejected_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at, o.rejection_reason ?? null, o.rejected_at ?? null]
+        );
+      }
+    }
+
+    if (Array.isArray(data.transactions)) {
+      await runQuery("DELETE FROM transactions");
+      for (const t of data.transactions) {
+        await runQuery(
+          `INSERT INTO transactions (id, type, category, amount, date, payment_method, description, order_id, receipt_file, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [t.id, t.type, t.category, t.amount, t.date, t.payment_method, t.description, t.order_id, t.receipt_file, t.created_at]
+        );
+      }
+    }
+
+    if (Array.isArray(data.quotes)) {
+      await runQuery("DELETE FROM quotes");
+      for (const q of data.quotes) {
+        await runQuery(
+          `INSERT INTO quotes (id, quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, created_at, rejection_reason, rejected_at, approved_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [q.id, q.quote_number, q.client_name, q.client_phone, q.client_address, q.project_title, q.date, q.valid_until, q.materials_cost, q.hardware_cost, q.labor_cost, q.overhead_cost, q.total_cost, q.markup_percent, q.subtotal, q.discount_amount, q.final_price, q.status, q.details, q.notes, q.created_at, q.rejection_reason ?? null, q.rejected_at ?? null, q.approved_at ?? null]
+        );
+      }
+    }
+
+    if (Array.isArray(data.purchases)) {
+      await runQuery("DELETE FROM purchases");
+      for (const pu of data.purchases) {
+        await runQuery(
+          `INSERT INTO purchases (id, item_name, category, quantity, unit, estimated_unit_cost, estimated_total, supplier, target_date, priority, status, notes, order_id, created_at, purchased_at, transaction_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [pu.id, pu.item_name, pu.category, pu.quantity, pu.unit, pu.estimated_unit_cost, pu.estimated_total, pu.supplier, pu.target_date, pu.priority, pu.status, pu.notes, pu.order_id, pu.created_at, pu.purchased_at, pu.transaction_id]
+        );
+      }
+    }
+
+    if (Array.isArray(data.overhead_items)) {
+      await runQuery("DELETE FROM overhead_items");
+      for (const oh of data.overhead_items) {
+        await runQuery(
+          `INSERT INTO overhead_items (id, category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at, purchase_value_usd, salvage_value_usd, amortization_months, currency_mode)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [oh.id, oh.category, oh.name, oh.monthly_cost, oh.purchase_value, oh.useful_years, oh.salvage_value, oh.notes, oh.created_at, oh.purchase_value_usd ?? 0, oh.salvage_value_usd ?? 0, oh.amortization_months ?? 0, oh.currency_mode ?? 'ARS']
+        );
+      }
+    }
+
+    await runQuery("COMMIT");
+  } catch (txErr) {
+    await runQuery("ROLLBACK");
+    throw txErr;
+  } finally {
+    await runQuery("PRAGMA foreign_keys = ON");
+  }
+}
+
+function pruneOldBackups() {
+  if (!fs.existsSync(backupsDir)) return;
+  const files = fs.readdirSync(backupsDir)
+    .filter(f => SAFE_BACKUP_FILENAME_RE.test(f))
+    .map(f => ({
+      name: f,
+      fullPath: path.join(backupsDir, f),
+      mtimeMs: fs.statSync(path.join(backupsDir, f)).mtimeMs
+    }))
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  const autoFiles = files.filter(f => f.name.includes('_auto.json'));
+  if (autoFiles.length > BACKUP_RETENTION_DAYS) {
+    for (const old of autoFiles.slice(BACKUP_RETENTION_DAYS)) {
+      try {
+        fs.unlinkSync(old.fullPath);
+      } catch {}
+    }
+  }
+}
+
+async function saveBackupSnapshot(trigger = 'manual') {
+  if (!fs.existsSync(backupsDir)) {
+    fs.mkdirSync(backupsDir, { recursive: true });
+  }
+  const parts = getLocalTimeParts(new Date(), BACKUP_TIMEZONE);
+  const filename = trigger === 'auto'
+    ? `backup_${parts.dateKey}_00-00_auto.json`
+    : `backup_${parts.dateKey}_${parts.timeKey}_manual.json`;
+  const finalPath = path.join(backupsDir, filename);
+  const tmpPath = `${finalPath}.tmp`;
+
+  const payload = await buildBackupPayload(trigger);
+  const content = JSON.stringify(payload, null, 2);
+  fs.writeFileSync(tmpPath, content, 'utf8');
+  fs.renameSync(tmpPath, finalPath);
+
+  pruneOldBackups();
+
+  const stat = fs.statSync(finalPath);
+  return {
+    filename,
+    type: trigger === 'auto' ? 'auto' : 'manual',
+    sizeBytes: stat.size,
+    createdAt: stat.mtime.toISOString(),
+    dateKey: parts.dateKey
+  };
+}
+
+let backupSchedulerRunning = false;
+function startDailyBackupScheduler() {
+  const checkAndRunMidnightBackup = async () => {
+    if (backupSchedulerRunning) return;
+    const parts = getLocalTimeParts(new Date(), BACKUP_TIMEZONE);
+    // Ventana segura de 00:00 a 00:09 hora local (idempotente: 1 backup automático por día)
+    if (parts.hour === 0 && parts.minute < 10) {
+      const todayFilename = `backup_${parts.dateKey}_00-00_auto.json`;
+      const todayPath = path.join(backupsDir, todayFilename);
+      if (!fs.existsSync(todayPath)) {
+        backupSchedulerRunning = true;
+        try {
+          const saved = await saveBackupSnapshot('auto');
+          console.log(`[Backup Automático 00:00] Generado ${saved.filename} (${saved.sizeBytes} bytes)`);
+        } catch (err) {
+          console.error('[Backup Automático 00:00] Error:', err.message);
+        } finally {
+          backupSchedulerRunning = false;
+        }
+      }
+    }
+  };
+
+  // Chequear al iniciar (por si reinició justo a las 00:00) y luego cada 30 segundos
+  checkAndRunMidnightBackup();
+  setInterval(checkAndRunMidnightBackup, 30 * 1000);
+  console.log(`  Backup automático diario activo: 00:00 hs (${BACKUP_TIMEZONE}) · Retención: ${BACKUP_RETENTION_DAYS} días`);
+}
+
+function listSavedBackups() {
+  if (!fs.existsSync(backupsDir)) return [];
+  return fs.readdirSync(backupsDir)
+    .filter(f => SAFE_BACKUP_FILENAME_RE.test(f))
+    .map(f => {
+      const fullPath = path.join(backupsDir, f);
+      const stat = fs.statSync(fullPath);
+      const isAuto = f.includes('_auto.json');
+      const dateMatch = f.match(/^backup_([0-9]{4}-[0-9]{2}-[0-9]{2})/);
+      return {
+        filename: f,
+        type: isAuto ? 'auto' : 'manual',
+        dateKey: dateMatch ? dateMatch[1] : stat.mtime.toISOString().slice(0, 10),
+        sizeBytes: stat.size,
+        createdAt: stat.mtime.toISOString()
+      };
+    })
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+}
+
+// Listar backups automáticos y manuales guardados en la nube
+app.get('/api/backups/list', (req, res) => {
+  try {
+    const backups = listSavedBackups();
+    const nowParts = getLocalTimeParts(new Date(), BACKUP_TIMEZONE);
+    res.json({
+      enabled: true,
+      schedule: 'Todos los días a las 00:00 hs',
+      timezone: BACKUP_TIMEZONE,
+      retentionDays: BACKUP_RETENTION_DAYS,
+      currentServerLocalTime: `${nowParts.dateKey} ${String(nowParts.hour).padStart(2, '0')}:${String(nowParts.minute).padStart(2, '0')}`,
+      lastAutoBackup: backups.find(b => b.type === 'auto') || null,
+      backups
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Ejecutar un backup snapshot inmediato en el servidor
+app.post('/api/backups/run-now', async (req, res) => {
+  try {
+    const saved = await saveBackupSnapshot('manual');
+    res.status(201).json({
+      success: true,
+      message: 'Snapshot guardado correctamente en el almacenamiento persistente.',
+      backup: saved
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Descargar un backup guardado específico
+app.get('/api/backups/download/:filename', (req, res) => {
+  try {
+    const safeName = path.basename(String(req.params.filename || ''));
+    if (!SAFE_BACKUP_FILENAME_RE.test(safeName)) {
+      return res.status(400).json({ error: 'Nombre de backup inválido.' });
+    }
+    const filePath = path.join(backupsDir, safeName);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'Backup no encontrado.' });
+    }
+    res.download(filePath, safeName);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Restaurar la base de datos desde un backup diario guardado en el servidor
+app.post('/api/backups/restore/:filename', async (req, res) => {
+  try {
+    const safeName = path.basename(String(req.params.filename || ''));
+    if (!SAFE_BACKUP_FILENAME_RE.test(safeName)) {
+      return res.status(400).json({ error: 'Nombre de backup inválido.' });
+    }
+    const filePath = path.join(backupsDir, safeName);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'Backup no encontrado.' });
+    }
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (!parsed?.data) {
+      return res.status(400).json({ error: 'El archivo de backup está dañado o tiene formato inválido.' });
+    }
+    await restoreBackupData(parsed.data);
+    res.json({ success: true, message: `Base de datos restaurada con éxito desde ${safeName}` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Eliminar un backup guardado específico
+app.delete('/api/backups/:filename', (req, res) => {
+  try {
+    const safeName = path.basename(String(req.params.filename || ''));
+    if (!SAFE_BACKUP_FILENAME_RE.test(safeName)) {
+      return res.status(400).json({ error: 'Nombre de backup inválido.' });
+    }
+    const filePath = path.join(backupsDir, safeName);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'Backup no encontrado.' });
+    }
+    fs.unlinkSync(filePath);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Backup completo de la base de datos a JSON (las 8 tablas)
 app.get('/api/backup', async (req, res) => {
   try {
-    const settings = await allQuery("SELECT * FROM settings");
-    const materials = await allQuery("SELECT * FROM materials");
-    const products = await allQuery("SELECT * FROM products");
-    const orders = await allQuery("SELECT * FROM orders");
-    const transactions = await allQuery("SELECT * FROM transactions");
-    const quotes = await allQuery("SELECT * FROM quotes");
-    const purchases = await allQuery("SELECT * FROM purchases");
-    const overhead_items = await allQuery("SELECT * FROM overhead_items");
-
-    const backupData = {
-      version: '2.0',
-      timestamp: new Date().toISOString(),
-      app: 'Taller Katmandu',
-      data: { settings, materials, products, orders, transactions, quotes, purchases, overhead_items }
-    };
-
+    const backupData = await buildBackupPayload('download');
     res.setHeader('Content-Disposition', `attachment; filename=backup_taller_katmandu_${Date.now()}.json`);
     res.setHeader('Content-Type', 'application/json');
     res.send(JSON.stringify(backupData, null, 2));
@@ -509,106 +838,7 @@ app.post('/api/restore', async (req, res) => {
   try {
     const { data } = req.body;
     if (!data) return res.status(400).json({ error: 'Formato de backup inválido' });
-
-    await runQuery("PRAGMA foreign_keys = OFF");
-    await runQuery("BEGIN TRANSACTION");
-
-    try {
-      if (Array.isArray(data.settings)) {
-        await runQuery("DELETE FROM settings");
-        for (const s of data.settings) {
-          await runQuery(
-            `INSERT INTO settings (key, value) VALUES (?, ?)`,
-            [s.key, s.value]
-          );
-        }
-      }
-
-      if (Array.isArray(data.materials)) {
-        await runQuery("DELETE FROM materials");
-        for (const m of data.materials) {
-          await runQuery(
-            `INSERT INTO materials (id, code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [m.id, m.code, m.name, m.category, m.unit, m.unit_cost, m.supplier, m.dimensions, m.stock_quantity, m.min_stock, m.notes, m.updated_at]
-          );
-        }
-      }
-
-      if (Array.isArray(data.products)) {
-        await runQuery("DELETE FROM products");
-        for (const p of data.products) {
-          await runQuery(
-            `INSERT INTO products (id, code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [p.id, p.code, p.name, p.category, p.description, p.dimensions, p.estimated_hours, p.base_cost, p.sale_price, p.images, p.blueprints, p.cutlist, p.fittings, p.created_at, p.updated_at]
-          );
-        }
-      }
-
-      if (Array.isArray(data.orders)) {
-        await runQuery("DELETE FROM orders");
-        for (const o of data.orders) {
-          await runQuery(
-            `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at, rejection_reason, rejected_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at, o.rejection_reason ?? null, o.rejected_at ?? null]
-          );
-        }
-      }
-
-      if (Array.isArray(data.transactions)) {
-        await runQuery("DELETE FROM transactions");
-        for (const t of data.transactions) {
-          await runQuery(
-            `INSERT INTO transactions (id, type, category, amount, date, payment_method, description, order_id, receipt_file, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [t.id, t.type, t.category, t.amount, t.date, t.payment_method, t.description, t.order_id, t.receipt_file, t.created_at]
-          );
-        }
-      }
-
-      if (Array.isArray(data.quotes)) {
-        await runQuery("DELETE FROM quotes");
-        for (const q of data.quotes) {
-          await runQuery(
-            `INSERT INTO quotes (id, quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, created_at, rejection_reason, rejected_at, approved_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [q.id, q.quote_number, q.client_name, q.client_phone, q.client_address, q.project_title, q.date, q.valid_until, q.materials_cost, q.hardware_cost, q.labor_cost, q.overhead_cost, q.total_cost, q.markup_percent, q.subtotal, q.discount_amount, q.final_price, q.status, q.details, q.notes, q.created_at, q.rejection_reason ?? null, q.rejected_at ?? null, q.approved_at ?? null]
-          );
-        }
-      }
-
-      if (Array.isArray(data.purchases)) {
-        await runQuery("DELETE FROM purchases");
-        for (const pu of data.purchases) {
-          await runQuery(
-            `INSERT INTO purchases (id, item_name, category, quantity, unit, estimated_unit_cost, estimated_total, supplier, target_date, priority, status, notes, order_id, created_at, purchased_at, transaction_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [pu.id, pu.item_name, pu.category, pu.quantity, pu.unit, pu.estimated_unit_cost, pu.estimated_total, pu.supplier, pu.target_date, pu.priority, pu.status, pu.notes, pu.order_id, pu.created_at, pu.purchased_at, pu.transaction_id]
-          );
-        }
-      }
-
-      if (Array.isArray(data.overhead_items)) {
-        await runQuery("DELETE FROM overhead_items");
-        for (const oh of data.overhead_items) {
-          await runQuery(
-            `INSERT INTO overhead_items (id, category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at, purchase_value_usd, salvage_value_usd, amortization_months, currency_mode)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [oh.id, oh.category, oh.name, oh.monthly_cost, oh.purchase_value, oh.useful_years, oh.salvage_value, oh.notes, oh.created_at, oh.purchase_value_usd ?? 0, oh.salvage_value_usd ?? 0, oh.amortization_months ?? 0, oh.currency_mode ?? 'ARS']
-          );
-        }
-      }
-
-      await runQuery("COMMIT");
-    } catch (txErr) {
-      await runQuery("ROLLBACK");
-      throw txErr;
-    } finally {
-      await runQuery("PRAGMA foreign_keys = ON");
-    }
-
+    await restoreBackupData(data);
     res.json({ success: true, message: 'Base de datos restaurada por completo con éxito' });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -2452,6 +2682,7 @@ async function startServer() {
     console.log(`  Taller Katmandú - Servidor Backend Activo`);
     console.log(`  Puerto: http://${HOST}:${PORT}`);
     console.log(`  Base de datos: SQLite en ${dataDir}`);
+    startDailyBackupScheduler();
     console.log(`=======================================================`);
   });
 

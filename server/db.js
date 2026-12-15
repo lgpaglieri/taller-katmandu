@@ -15,8 +15,9 @@ const uploadsDir = path.join(dataDir, 'uploads');
 const blueprintsDir = path.join(uploadsDir, 'blueprints');
 const photosDir = path.join(uploadsDir, 'photos');
 const receiptsDir = path.join(uploadsDir, 'receipts');
+const backupsDir = path.join(dataDir, 'backups');
 
-[dataDir, uploadsDir, blueprintsDir, photosDir, receiptsDir].forEach(dir => {
+[dataDir, uploadsDir, blueprintsDir, photosDir, receiptsDir, backupsDir].forEach(dir => {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -922,5 +923,6 @@ module.exports = {
   uploadsDir,
   blueprintsDir,
   photosDir,
-  receiptsDir
+  receiptsDir,
+  backupsDir
 };
