@@ -720,18 +720,18 @@ export default function CostEstimator({
               </div>
 
               {/* 2. Placas y Tableros */}
-              <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+              <div className="bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                    <Layers className="w-4 h-4 text-amber-600" />
+                    <Layers className="w-4 h-4 text-amber-600 shrink-0" />
                     2. Placas & Tableros (Total: {formatCurrency(totalSheetsCost, currency)})
                   </h2>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                     {sheetMaterials.length > 0 && (
                       <select
                         value=""
                         onChange={(e) => handleAddSheetFromCatalog(e.target.value)}
-                        className="text-xs border border-amber-300 bg-amber-50/70 text-amber-900 font-bold rounded-lg px-2.5 py-1.5 cursor-pointer focus:ring-2 focus:ring-amber-500 max-w-[240px]"
+                        className="w-full sm:w-auto sm:max-w-[240px] min-w-0 text-xs border border-amber-300 bg-amber-50/70 text-amber-900 font-bold rounded-lg px-2.5 py-1.5 cursor-pointer focus:ring-2 focus:ring-amber-500"
                       >
                         <option value="">+ Elegir placa del Maestro...</option>
                         <optgroup label="Placas y Maderas">
@@ -774,7 +774,7 @@ export default function CostEstimator({
                     </div>
                   ) : sheetItems.map((sheet, idx) => (
                     <div key={idx} className="flex flex-wrap sm:flex-nowrap items-end gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs">
-                      <div className="flex-1 min-w-[220px] space-y-1.5">
+                      <div className="w-full sm:flex-1 sm:min-w-[220px] min-w-0 space-y-1.5">
                         <span className="text-[10px] text-slate-400 block font-bold">Placa / Material</span>
                         {(materials || []).length > 0 && (
                           <select
@@ -867,18 +867,18 @@ export default function CostEstimator({
               </div>
 
               {/* 3. Herrajes y Tapacantos */}
-              <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+              <div className="bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                    <Hammer className="w-4 h-4 text-amber-600" />
+                    <Hammer className="w-4 h-4 text-amber-600 shrink-0" />
                     3. Herrajes, Tapacantos & Correderas (Total: {formatCurrency(totalHardwareCost + totalEdgesCost, currency)})
                   </h2>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                     {(materials || []).length > 0 && (
                       <select
                         value=""
                         onChange={(e) => handleAddHardwareFromCatalog(e.target.value)}
-                        className="text-xs border border-amber-300 bg-amber-50/70 text-amber-900 font-bold rounded-lg px-2.5 py-1.5 cursor-pointer focus:ring-2 focus:ring-amber-500 max-w-[250px]"
+                        className="w-full sm:w-auto sm:max-w-[250px] min-w-0 text-xs border border-amber-300 bg-amber-50/70 text-amber-900 font-bold rounded-lg px-2.5 py-1.5 cursor-pointer focus:ring-2 focus:ring-amber-500"
                       >
                         <option value="">+ Elegir insumo del Maestro...</option>
                         {hardwareOnlyMaterials.length > 0 && (
@@ -941,7 +941,7 @@ export default function CostEstimator({
                     </div>
                   ) : hardwareItems.map((hw, idx) => (
                     <div key={idx} className="flex flex-wrap sm:flex-nowrap items-end gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs">
-                      <div className="flex-1 min-w-[220px] space-y-1.5">
+                      <div className="w-full sm:flex-1 sm:min-w-[220px] min-w-0 space-y-1.5">
                         <span className="text-[10px] text-slate-400 block font-bold">Herraje / Tapacanto / Insumo</span>
                         {(materials || []).length > 0 && (
                           <select

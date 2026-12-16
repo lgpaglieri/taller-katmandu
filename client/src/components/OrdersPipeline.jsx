@@ -778,56 +778,72 @@ export default function OrdersPipeline({
 
       {/* MODAL DETALLE COMPLETO DEL PEDIDO */}
       {selectedOrder && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto border border-slate-200">
+        <div className="fixed inset-0 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92dvh] overflow-y-auto overflow-x-hidden border border-slate-200">
             
-            {/* Header del Modal */}
-            <div className="bg-slate-900 text-white p-5 rounded-t-2xl flex items-center justify-between sticky top-0 z-10">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-amber-600 flex items-center justify-center">
-                  <Hammer className="w-5 h-5 text-white" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-amber-400">{selectedOrder.order_number}</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-                      Prioridad: {selectedOrder.priority}
-                    </span>
+            {/* Header del Modal — apilado limpio en iPhone, en fila en escritorio */}
+            <div className="bg-slate-900 text-white p-4 sm:p-5 rounded-t-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-3 sticky top-0 z-10 border-b border-slate-800">
+              <div className="flex items-start justify-between gap-2 min-w-0">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-amber-600 flex items-center justify-center shrink-0 mt-0.5">
+                    <Hammer className="w-5 h-5 text-white" />
                   </div>
-                  <h2 className="text-lg font-bold text-white mt-0.5">{selectedOrder.title}</h2>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-xs font-bold text-amber-400 whitespace-nowrap">
+                        {selectedOrder.order_number}
+                      </span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 border border-slate-700 whitespace-nowrap">
+                        Prioridad: {selectedOrder.priority}
+                      </span>
+                    </div>
+                    <h2 className="text-base sm:text-lg font-extrabold text-white mt-1 leading-snug break-words">
+                      {selectedOrder.title}
+                    </h2>
+                  </div>
                 </div>
+
+                {/* Botón cerrar arriba a la derecha en móvil */}
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrder(null)}
+                  className="lg:hidden text-slate-300 hover:text-white bg-slate-800/80 rounded-lg text-base font-bold w-8 h-8 flex items-center justify-center shrink-0 cursor-pointer"
+                  aria-label="Cerrar"
+                >
+                  ✕
+                </button>
               </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setWhatsAppModalOrder(selectedOrder)}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-xs px-3 py-1.5 rounded-lg text-white font-bold cursor-pointer flex items-center gap-1.5 shadow-sm transition-colors"
+                  className="bg-emerald-600 hover:bg-emerald-500 text-xs px-3 py-2 sm:py-1.5 rounded-lg text-white font-bold cursor-pointer flex items-center justify-center gap-1.5 shadow-sm transition-colors"
                   title="Enviar mensaje de WhatsApp al cliente"
                 >
-                  <MessageSquare className="w-3.5 h-3.5" />
+                  <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                   <span>WhatsApp</span>
                 </button>
                 {onPrintDeliveryReceipt && (
                   <button
                     type="button"
                     onClick={() => onPrintDeliveryReceipt(selectedOrder)}
-                    className="bg-cyan-700 hover:bg-cyan-600 text-xs px-3 py-1.5 rounded-lg text-white font-bold cursor-pointer flex items-center gap-1.5 shadow-sm transition-colors"
+                    className="bg-cyan-700 hover:bg-cyan-600 text-xs px-3 py-2 sm:py-1.5 rounded-lg text-white font-bold cursor-pointer flex items-center justify-center gap-1.5 shadow-sm transition-colors"
                     title="Imprimir Remito / Recibo de Entrega Duplicado (A4)"
                   >
-                    <FileCheck className="w-3.5 h-3.5" />
-                    <span>Remito de Entrega</span>
+                    <FileCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Remito</span>
                   </button>
                 )}
                 {onPrintDossier && (
                   <button
                     type="button"
                     onClick={() => onPrintDossier(selectedOrder)}
-                    className="bg-amber-600 hover:bg-amber-500 text-xs px-3 py-1.5 rounded-lg text-white font-bold cursor-pointer flex items-center gap-1.5 shadow-sm transition-colors"
+                    className="bg-amber-600 hover:bg-amber-500 text-xs px-3 py-2 sm:py-1.5 rounded-lg text-white font-bold cursor-pointer flex items-center justify-center gap-1.5 shadow-sm transition-colors"
                     title="Imprimir Carpeta Completa del Pedido (Ficha técnica, finanzas, despiece, checklist y acta de entrega)"
                   >
-                    <FolderArchive className="w-3.5 h-3.5" />
-                    <span>Carpeta / Ficha Completa</span>
+                    <FolderArchive className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Ficha Completa</span>
                   </button>
                 )}
                 <button
@@ -836,14 +852,16 @@ export default function OrdersPipeline({
                     onEditOrder(selectedOrder);
                     setSelectedOrder(null);
                   }}
-                  className="bg-slate-800 hover:bg-slate-700 text-xs px-3 py-1.5 rounded-lg text-white font-medium cursor-pointer"
+                  className="bg-slate-800 hover:bg-slate-700 text-xs px-3 py-2 sm:py-1.5 rounded-lg text-white font-semibold border border-slate-700 cursor-pointer flex items-center justify-center gap-1.5"
                 >
-                  Editar
+                  <Edit className="w-3.5 h-3.5 shrink-0" />
+                  <span>Editar</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedOrder(null)}
-                  className="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer"
+                  className="hidden lg:inline-flex text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer"
+                  aria-label="Cerrar"
                 >
                   ✕
                 </button>
@@ -851,7 +869,7 @@ export default function OrdersPipeline({
             </div>
 
             {/* Contenido del Modal */}
-            <div className="p-6 space-y-6">
+            <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
               
               {/* Alerta de Presupuesto No Aprobado si corresponde */}
               {selectedOrder.status === 'no_aprobado' && (
@@ -892,20 +910,20 @@ export default function OrdersPipeline({
               )}
 
               {/* Selector de Estado del Pedido */}
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs min-w-0">
                   <span className="text-slate-500 font-semibold uppercase block">Estado de Fabricación en Taller:</span>
                   <span className="font-bold text-slate-800 text-sm">
                     {ORDER_STATUSES.find(s => s.id === selectedOrder.status)?.label || 
                       (selectedOrder.status === 'no_aprobado' ? '✕ No Aprobado / Rechazado' : selectedOrder.status)}
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500">Cambiar estado:</span>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto min-w-0">
+                  <span className="text-xs text-slate-500 shrink-0">Cambiar estado:</span>
                   <select
                     value={selectedOrder.status}
                     onChange={(e) => handleQuickStatusChange(selectedOrder.id, e.target.value)}
-                    className="text-xs bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-bold text-amber-800 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
+                    className="w-full sm:w-auto min-w-0 text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 font-bold text-amber-800 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
                   >
                     {ORDER_STATUSES.map(s => (
                       <option key={s.id} value={s.id}>{s.label}</option>
@@ -923,15 +941,15 @@ export default function OrdersPipeline({
                   <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Datos del Cliente</h3>
                   <div className="text-sm font-bold text-slate-800">{selectedOrder.client_name}</div>
                   {selectedOrder.client_phone && (
-                    <div className="flex items-center justify-between text-xs text-slate-600">
-                      <div className="flex items-center gap-2">
-                        <Phone className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{selectedOrder.client_phone}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="truncate">{selectedOrder.client_phone}</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => setWhatsAppModalOrder(selectedOrder)}
-                        className="text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-xs"
+                        className="text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-xs shrink-0"
                         title="Enviar WhatsApp"
                       >
                         <MessageSquare className="w-3 h-3 text-emerald-600" />
@@ -941,11 +959,11 @@ export default function OrdersPipeline({
                   )}
                   {selectedOrder.client_address && (
                     <div className="flex items-center gap-2 text-xs text-slate-600">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       <span>{selectedOrder.client_address}</span>
                     </div>
                   )}
-                  <div className="text-xs text-slate-500 pt-2 border-t border-slate-100 flex items-center justify-between flex-wrap gap-1">
+                  <div className="text-xs text-slate-500 pt-2 border-t border-slate-100 flex items-center justify-between flex-wrap gap-1.5">
                     <span>Fecha Pedido: <b>{formatDate(selectedOrder.order_date)}</b></span>
                     <div className="flex items-center gap-1.5">
                       <span>Entrega: <b>{formatDate(selectedOrder.delivery_date_promised)}</b></span>
@@ -964,25 +982,25 @@ export default function OrdersPipeline({
 
                 {/* Finanzas y Cobros del Pedido */}
                 <div className="bg-amber-50/50 p-4 rounded-xl border border-amber-200/80 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-bold text-amber-900 uppercase tracking-wider">Monto & Saldos</h3>
                     <button
                       onClick={() => setPaymentModalOrder(selectedOrder)}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer shadow-xs"
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer shadow-xs shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" /> Registrar Cobro
                     </button>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
-                    <div className="bg-white p-2 rounded-lg border border-amber-100">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:text-center">
+                    <div className="bg-white px-3 py-2.5 sm:p-2 rounded-lg border border-amber-100 flex sm:block items-center justify-between">
                       <span className="text-[10px] text-slate-400 uppercase font-bold block">Total</span>
                       <span className="font-bold text-slate-900 text-sm">{formatCurrency(selectedOrder.total_price, currency)}</span>
                     </div>
-                    <div className="bg-white p-2 rounded-lg border border-amber-100">
+                    <div className="bg-white px-3 py-2.5 sm:p-2 rounded-lg border border-amber-100 flex sm:block items-center justify-between">
                       <span className="text-[10px] text-slate-400 uppercase font-bold block">Seña Cobrada</span>
                       <span className="font-bold text-emerald-600 text-sm">{formatCurrency(selectedOrder.deposit_paid, currency)}</span>
                     </div>
-                    <div className="bg-white p-2 rounded-lg border border-amber-100">
+                    <div className="bg-white px-3 py-2.5 sm:p-2 rounded-lg border border-amber-100 flex sm:block items-center justify-between">
                       <span className="text-[10px] text-slate-400 uppercase font-bold block">Saldo Pendiente</span>
                       <span className="font-bold text-amber-600 text-sm">{formatCurrency(selectedOrder.balance_pending, currency)}</span>
                     </div>
@@ -992,16 +1010,16 @@ export default function OrdersPipeline({
 
               {/* Planos Técnicos Adjuntos */}
               <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-amber-700" />
+                    <FileText className="w-4 h-4 text-amber-700 shrink-0" />
                     <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                       Planos Técnicos & Archivos de Taller
                     </h3>
                   </div>
 
                   {/* Subir archivo */}
-                  <label className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors border border-slate-300">
+                  <label className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-2 sm:py-1.5 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer transition-colors border border-slate-300 shrink-0">
                     <Upload className="w-3.5 h-3.5" />
                     {uploadingBlueprint ? 'Subiendo...' : 'Subir Plano (PDF / Imagen)'}
                     <input
@@ -1045,14 +1063,14 @@ export default function OrdersPipeline({
               {/* Lista de Corte / Despiece Técnico */}
               {selectedOrder.cutlist && selectedOrder.cutlist.length > 0 && (
                 <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2">
-                      <Hammer className="w-4 h-4 text-amber-700" />
+                      <Hammer className="w-4 h-4 text-amber-700 shrink-0" />
                       <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                         Despiece de Taller ({selectedOrder.cutlist.length} piezas)
                       </h3>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {onOptimizeCutlist && (
                         <button
                           onClick={() => onOptimizeCutlist(selectedOrder.title, selectedOrder.cutlist, {
@@ -1151,8 +1169,8 @@ export default function OrdersPipeline({
 
       {/* MODAL PARA REGISTRAR COBRO / SEÑA */}
       {paymentModalOrder && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-200">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[92dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 border border-slate-200">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <DollarSign className="w-5 h-5 text-emerald-600" />
               Registrar Cobro para Pedido
@@ -1247,9 +1265,9 @@ export default function OrdersPipeline({
 
       {/* MODAL INTERACTIVO PARA REGISTRAR PEDIDO/PRESUPUESTO COMO NO APROBADO */}
       {rejectOrderModal.isOpen && (
-        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
-            <div className="bg-rose-950 text-white p-5 flex items-center justify-between border-b border-rose-900/60">
+        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[92dvh] overflow-y-auto overflow-x-hidden border border-slate-200">
+            <div className="bg-rose-950 text-white p-4 sm:p-5 flex items-center justify-between gap-2 border-b border-rose-900/60">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-rose-600 flex items-center justify-center">
                   <XCircle className="w-5 h-5 text-white" />
@@ -1402,7 +1420,7 @@ export default function OrdersPipeline({
 
                   {deleteOrderModal.refundDeposit && (
                     <div className="space-y-3 pt-2 border-t border-amber-200/80 dark:border-amber-800">
-                      <div className="grid grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                           <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                             Monto a Devolver ({currency})

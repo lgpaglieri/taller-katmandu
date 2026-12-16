@@ -82,13 +82,13 @@ export default function FinancialPosition({ summary, settings }) {
     <div className="space-y-6">
       
       {/* Encabezado Explicativo */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-amber-950 p-6 rounded-2xl text-white shadow-lg border border-amber-800/30">
+      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-amber-950 p-4 sm:p-6 rounded-2xl text-white shadow-lg border border-amber-800/30">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-semibold mb-2 border border-amber-500/30">
               <Scale className="w-3.5 h-3.5" /> Diagnóstico Financiero & Económico
             </div>
-            <h1 className="text-2xl font-black tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight">
               Posición Económica y Financiera del Taller
             </h1>
             <p className="text-xs text-slate-300 mt-1 max-w-3xl">
@@ -110,20 +110,20 @@ export default function FinancialPosition({ summary, settings }) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         
         {/* BLOQUE 1: POSICIÓN FINANCIERA (LIQUIDEZ Y CAJA) */}
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 space-y-5">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold">
+        <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-slate-200 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
                 <Wallet className="w-4 h-4" />
               </div>
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900">
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
                   1. Posición Financiera (Caja & Liquidez)
                 </h2>
                 <span className="text-xs text-slate-400">¿Con qué dinero contás en mano y en cuentas?</span>
               </div>
             </div>
-            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
               Caja Real
             </span>
           </div>
@@ -185,26 +185,26 @@ export default function FinancialPosition({ summary, settings }) {
         </div>
 
         {/* BLOQUE 2: POSICIÓN ECONÓMICA (RENTABILIDAD Y RESULTADOS) */}
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 space-y-5">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+        <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-slate-200 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center font-bold shrink-0">
                 <TrendingUp className="w-4 h-4" />
               </div>
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900">
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
                   2. Posición Económica (Rentabilidad & Margen)
                 </h2>
                 <span className="text-xs text-slate-400">¿El taller está generando ganancia real?</span>
               </div>
             </div>
-            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-300">
+            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-300 shrink-0">
               Estado de Resultados
             </span>
           </div>
 
           {/* KPIs Económicos Clave */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
               <span className="text-[10px] text-slate-400 uppercase font-bold block">Margen Bruto de Taller</span>
               <span className="text-2xl font-black text-indigo-600 block mt-1">
@@ -236,25 +236,25 @@ export default function FinancialPosition({ summary, settings }) {
 
           {/* Cascada de Resultados Operativos (P&L) */}
           <div className="space-y-1.5 text-xs">
-            <div className="flex justify-between items-center p-2 rounded-lg bg-slate-50">
+            <div className="flex justify-between items-center gap-2 p-2 rounded-lg bg-slate-50">
               <span className="text-slate-600 font-semibold">(+) Ventas Totales Pactadas / Devengadas:</span>
-              <span className="font-bold text-slate-900">{formatCurrency(eco.ventasTotalesDevengadas || 0, currency)}</span>
+              <span className="font-bold text-slate-900 shrink-0 whitespace-nowrap">{formatCurrency(eco.ventasTotalesDevengadas || 0, currency)}</span>
             </div>
-            <div className="flex justify-between items-center p-2 rounded-lg bg-rose-50/60 text-rose-800">
+            <div className="flex justify-between items-center gap-2 p-2 rounded-lg bg-rose-50/60 text-rose-800">
               <span className="font-semibold">(-) Costo Directo de Mercadería (Maderas + Herrajes):</span>
-              <span className="font-bold">-{formatCurrency(eco.costosDirectosEstimados || 0, currency)}</span>
+              <span className="font-bold shrink-0 whitespace-nowrap">-{formatCurrency(eco.costosDirectosEstimados || 0, currency)}</span>
             </div>
-            <div className="flex justify-between items-center p-2 rounded-lg bg-indigo-50/60 text-indigo-900 font-bold border border-indigo-100">
+            <div className="flex justify-between items-center gap-2 p-2 rounded-lg bg-indigo-50/60 text-indigo-900 font-bold border border-indigo-100">
               <span>(=) Margen Bruto de Producción:</span>
-              <span>{formatCurrency(eco.margenBrutoTotal || 0, currency)} ({eco.margenBrutoPorcentaje}%)</span>
+              <span className="shrink-0 whitespace-nowrap">{formatCurrency(eco.margenBrutoTotal || 0, currency)} ({eco.margenBrutoPorcentaje}%)</span>
             </div>
-            <div className="flex justify-between items-center p-2 rounded-lg bg-slate-50 text-slate-600">
+            <div className="flex justify-between items-center gap-2 p-2 rounded-lg bg-slate-50 text-slate-600">
               <span className="font-semibold">(-) Gastos Fijos Mensuales Taller (Alquiler, Luz, Amortización):</span>
-              <span className="font-bold">-{formatCurrency(eco.gastosFijosMensualesEstimados || 0, currency)}</span>
+              <span className="font-bold shrink-0 whitespace-nowrap">-{formatCurrency(eco.gastosFijosMensualesEstimados || 0, currency)}</span>
             </div>
-            <div className="flex justify-between items-center p-2.5 rounded-lg bg-emerald-100/70 text-emerald-950 font-black text-sm border border-emerald-300">
+            <div className="flex justify-between items-center gap-2 p-2.5 rounded-lg bg-emerald-100/70 text-emerald-950 font-black text-sm border border-emerald-300">
               <span>(=) Beneficio Operativo Neto Real:</span>
-              <span className="text-emerald-700">+{formatCurrency(eco.resultadoNetoCaja || 0, currency)}</span>
+              <span className="text-emerald-700 shrink-0 whitespace-nowrap">+{formatCurrency(eco.resultadoNetoCaja || 0, currency)}</span>
             </div>
           </div>
 

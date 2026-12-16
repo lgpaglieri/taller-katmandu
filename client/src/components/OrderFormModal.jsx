@@ -70,26 +70,26 @@ export default function OrderFormModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto border border-slate-200">
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92dvh] overflow-y-auto overflow-x-hidden border border-slate-200">
         
         {/* Header */}
-        <div className="bg-slate-900 text-white p-5 rounded-t-2xl flex items-center justify-between sticky top-0 z-10">
-          <div className="flex items-center gap-2">
-            <Hammer className="w-5 h-5 text-amber-500" />
-            <h2 className="text-base font-bold text-white">
+        <div className="bg-slate-900 text-white p-4 sm:p-5 rounded-t-2xl flex items-center justify-between gap-2 sticky top-0 z-10">
+          <div className="flex items-center gap-2 min-w-0">
+            <Hammer className="w-5 h-5 text-amber-500 shrink-0" />
+            <h2 className="text-sm sm:text-base font-bold text-white truncate">
               {isEditing ? `Editar Pedido ${order.order_number}` : 'Nuevo Pedido en Taller'}
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer"
+            className="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer shrink-0"
           >
             ✕
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4">
           
           {/* Código y Estado */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

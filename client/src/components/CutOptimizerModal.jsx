@@ -826,39 +826,48 @@ export default function CutOptimizerModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center z-50 p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl max-w-5xl w-full max-h-[94vh] overflow-y-auto border border-slate-200 dark:border-slate-800 flex flex-col">
+    <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center z-50 p-2 sm:p-5 overflow-y-auto">
+      <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl max-w-5xl w-full max-h-[94dvh] overflow-y-auto overflow-x-hidden border border-slate-200 dark:border-slate-800 flex flex-col">
         
         {/* Cabecera del Modal */}
-        <div className="bg-slate-900 text-white p-3.5 sm:p-5 rounded-t-2xl flex flex-wrap items-center justify-between gap-2.5 no-print sticky top-0 z-10 border-b border-amber-900/40">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-600 flex items-center justify-center shadow-md">
-              <Scissors className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">
-                  Optimizador de Corte 2D
-                </span>
-                <span className="text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full border border-slate-700">
-                  {cutlist.length} piezas en lista
-                </span>
+        <div className="bg-slate-900 text-white p-3.5 sm:p-5 rounded-t-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 no-print sticky top-0 z-10 border-b border-amber-900/40">
+          <div className="flex items-start justify-between gap-2.5 min-w-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-600 flex items-center justify-center shadow-md shrink-0">
+                <Scissors className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
               </div>
-              <h2 className="text-base sm:text-lg font-extrabold text-white">
-                {furnitureTitle || 'Corte de Mueble'}
-              </h2>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <span className="text-[11px] sm:text-xs font-bold text-amber-400 uppercase tracking-wider">
+                    Optimizador 2D
+                  </span>
+                  <span className="text-[10px] sm:text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap">
+                    {cutlist.length} piezas
+                  </span>
+                </div>
+                <h2 className="text-sm sm:text-lg font-extrabold text-white leading-tight truncate">
+                  {furnitureTitle || 'Corte de Mueble'}
+                </h2>
+              </div>
             </div>
+            <button
+              onClick={handleSafeClose}
+              className="sm:hidden text-slate-300 hover:text-white bg-slate-800/80 rounded-lg w-8 h-8 flex items-center justify-center text-base font-bold cursor-pointer shrink-0"
+              aria-label="Cerrar"
+            >
+              ✕
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Botón Imprimir Placa Actual */}
             <button
               onClick={() => handlePrintA4(false)}
-              className="bg-[#bcbcba] hover:bg-[#d6d6d4] text-[#26211a] font-black text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md hover:shadow-lg transition-all active:scale-95 border-2 border-[#6d4023]"
+              className="bg-[#bcbcba] hover:bg-[#d6d6d4] text-[#26211a] font-black text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md hover:shadow-lg transition-all active:scale-95 border-2 border-[#6d4023]"
               title="Imprimir plano de la placa actual en hoja A4 horizontal"
             >
-              <Printer className="w-4 h-4 text-[#26211a]" />
-              <span>Imprimir Placa {currentSheet ? currentSheet.index : 1} en A4</span>
+              <Printer className="w-4 h-4 text-[#26211a] shrink-0" />
+              <span>Imprimir Placa {currentSheet ? currentSheet.index : 1} (A4)</span>
             </button>
 
             {/* Botón Imprimir Todas las Placas si hay más de 1 */}
@@ -868,7 +877,7 @@ export default function CutOptimizerModal({
                 className="bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/60 font-bold text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-sm transition-all"
                 title="Imprimir todas las placas (1 hoja por placa)"
               >
-                <Layers className="w-4 h-4 text-amber-400" />
+                <Layers className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
                   {selectedMaterialFilter === 'all'
                     ? `Todas (${result.sheets.length})`
@@ -879,7 +888,8 @@ export default function CutOptimizerModal({
 
             <button
               onClick={handleSafeClose}
-              className="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer"
+              className="hidden sm:inline-block text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer"
+              aria-label="Cerrar"
             >
               ✕
             </button>
@@ -887,7 +897,7 @@ export default function CutOptimizerModal({
         </div>
 
         {/* Contenido */}
-        <div className="p-5 sm:p-6 space-y-6 flex-1">
+        <div className="p-3.5 sm:p-6 space-y-4 sm:space-y-6 flex-1">
           
           {/* Barra de Ajustes del Optimizador */}
           <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700/60 grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs no-print">

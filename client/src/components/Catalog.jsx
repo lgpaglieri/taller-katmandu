@@ -781,14 +781,14 @@ export default function Catalog({
               )}
 
               {/* Botones de Cierre y Acciones */}
-              <div className="pt-4 border-t border-slate-200 flex justify-between items-center">
+              <div className="pt-4 border-t border-slate-200 flex flex-wrap justify-between items-center gap-2">
                 <button
                   onClick={() => handleDeleteProduct(selectedProduct.id)}
                   className="text-xs text-rose-600 hover:text-rose-700 flex items-center gap-1 font-semibold cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" /> Eliminar del Catálogo
                 </button>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => handleOpenEdit(selectedProduct)}
                     className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-4 py-2 rounded-lg cursor-pointer"
@@ -811,22 +811,22 @@ export default function Catalog({
 
       {/* MODAL CREAR / EDITAR PRODUCTO */}
       {isEditorOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto border border-slate-200">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92dvh] overflow-y-auto overflow-x-hidden border border-slate-200">
             
-            <div className="bg-slate-900 text-white p-5 rounded-t-2xl flex items-center justify-between sticky top-0 z-10">
-              <h2 className="text-base font-bold text-white">
+            <div className="bg-slate-900 text-white p-4 sm:p-5 rounded-t-2xl flex items-center justify-between gap-2 sticky top-0 z-10">
+              <h2 className="text-sm sm:text-base font-bold text-white truncate">
                 {editingProduct ? 'Editar Mueble del Catálogo' : 'Nuevo Mueble / Diseño'}
               </h2>
               <button
                 onClick={() => setIsEditorOpen(false)}
-                className="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer"
+                className="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer shrink-0"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSaveProduct} className="p-6 space-y-6">
+            <form onSubmit={handleSaveProduct} className="p-4 sm:p-6 space-y-5 sm:space-y-6">
               
               {/* Datos Básicos */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
