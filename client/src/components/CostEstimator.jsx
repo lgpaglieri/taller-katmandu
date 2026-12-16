@@ -159,12 +159,54 @@ export default function CostEstimator({
   const subtotalPrice = totalDirectCost + profitMarginAmount;
   const finalPrice = Math.max(0, subtotalPrice - Number(discountAmount));
 
-  // Agregar placa
+  // Placas y maderas configuradas en el Maestro de Materiales
+  const sheetMaterials = (materials || []).filter(
+    m => m.category === 'placas' || m.category === 'maderas' || m.unit === 'placa' || m.unit === 'm2'
+  );
+  const otherMaterialsForSheets = (materials || []).filter(
+    m => !sheetMaterials.some(sm => sm.id === m.id)
+  );
+
+  // Agregar placa (manual o directa desde Maestro de Materiales)
   const handleAddSheet = () => {
     setSheetItems([
       ...sheetItems,
       { material_id: '', name: '', unit_cost: 0, quantity_sheets: 1, waste_percent: defaultWastePercent }
     ]);
+  };
+
+  const handleAddSheetFromCatalog = (matId) => {
+    if (!matId) return;
+    const mat = (materials || []).find(m => String(m.id) === String(matId));
+    if (!mat) return;
+    setSheetItems(prev => [
+      ...prev,
+      {
+        material_id: String(mat.id),
+        name: mat.dimensions ? `${mat.name} (${mat.dimensions})` : mat.name,
+        unit_cost: Number(mat.unit_cost) || 0,
+        quantity_sheets: 1,
+        waste_percent: defaultWastePercent
+      }
+    ]);
+  };
+
+  const handleSelectSheetMaterial = (idx, matId) => {
+    const copy = [...sheetItems];
+    if (!matId || matId === 'custom') {
+      copy[idx] = { ...copy[idx], material_id: '' };
+    } else {
+      const mat = (materials || []).find(m => String(m.id) === String(matId));
+      if (mat) {
+        copy[idx] = {
+          ...copy[idx],
+          material_id: String(mat.id),
+          name: mat.dimensions ? `${mat.name} (${mat.dimensions})` : mat.name,
+          unit_cost: Number(mat.unit_cost) || 0
+        };
+      }
+    }
+    setSheetItems(copy);
   };
 
   // Agregar herraje
@@ -635,46 +677,108 @@ export default function CostEstimator({
 
               {/* 2. Placas y Tableros */}
               <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                     <Layers className="w-4 h-4 text-amber-600" />
                     2. Placas & Tableros (Total: {formatCurrency(totalSheetsCost, currency)})
                   </h2>
-                  <button
-                    type="button"
-                    onClick={handleAddSheet}
-                    className="text-xs text-amber-700 hover:text-amber-800 font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Agregar Placa
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {sheetMaterials.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => handleAddSheetFromCatalog(e.target.value)}
+                        className="text-xs border border-amber-300 bg-amber-50/70 text-amber-900 font-bold rounded-lg px-2.5 py-1.5 cursor-pointer focus:ring-2 focus:ring-amber-500 max-w-[240px]"
+                      >
+                        <option value="">+ Elegir placa del Maestro...</option>
+                        <optgroup label="Placas y Maderas">
+                          {sheetMaterials.map(m => (
+                            <option key={m.id} value={m.id}>
+                              {m.name} ({formatCurrency(m.unit_cost, currency)})
+                            </option>
+                          ))}
+                        </optgroup>
+                        {otherMaterialsForSheets.length > 0 && (
+                          <optgroup label="Otros Materiales">
+                            {otherMaterialsForSheets.map(m => (
+                              <option key={m.id} value={m.id}>
+                                {m.name} ({formatCurrency(m.unit_cost, currency)})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddSheet}
+                      className="text-xs bg-amber-600 hover:bg-amber-500 text-white font-bold px-2.5 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Placa Manual
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
                   {sheetItems.length === 0 ? (
-                    <div className="text-center py-5 bg-slate-50 rounded-lg border border-dashed border-slate-300 text-xs text-slate-500">
-                      No hay placas agregadas. Hacé clic en <b>+ Agregar Placa</b> para cargar los materiales de este presupuesto.
+                    <div className="text-center py-5 bg-slate-50 rounded-lg border border-dashed border-slate-300 text-xs text-slate-500 space-y-1">
+                      <p>No hay placas agregadas a este presupuesto.</p>
+                      <p className="text-[11px] text-slate-400">
+                        {sheetMaterials.length > 0
+                          ? 'Elegí una placa de tu Maestro de Materiales arriba o tocá "+ Placa Manual".'
+                          : 'Todavía no tenés placas cargadas en Insumos & Config. Podés cargarlas allí o usar "+ Placa Manual".'}
+                      </p>
                     </div>
                   ) : sheetItems.map((sheet, idx) => (
-                    <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs">
-                      <div className="flex-1 min-w-[200px]">
-                        <input
-                          type="text"
-                          value={sheet.name}
-                          onChange={(e) => {
-                            const copy = [...sheetItems];
-                            copy[idx].name = e.target.value;
-                            setSheetItems(copy);
-                          }}
-                          className="w-full p-1.5 border border-slate-200 rounded text-xs font-semibold bg-white"
-                          placeholder="Nombre de la placa o madera..."
-                        />
+                    <div key={idx} className="flex flex-wrap sm:flex-nowrap items-end gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs">
+                      <div className="flex-1 min-w-[220px] space-y-1.5">
+                        <span className="text-[10px] text-slate-400 block font-bold">Placa / Material</span>
+                        {(materials || []).length > 0 && (
+                          <select
+                            value={sheet.material_id ? String(sheet.material_id) : 'custom'}
+                            onChange={(e) => handleSelectSheetMaterial(idx, e.target.value)}
+                            className="w-full p-1.5 border border-slate-300 rounded text-xs font-bold bg-white text-slate-800 cursor-pointer"
+                          >
+                            <option value="custom">Carga manual / personalizada</option>
+                            {sheetMaterials.length > 0 && (
+                              <optgroup label="Placas y Maderas (Maestro)">
+                                {sheetMaterials.map(m => (
+                                  <option key={m.id} value={String(m.id)}>
+                                    {m.name} — {formatCurrency(m.unit_cost, currency)}/{m.unit}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {otherMaterialsForSheets.length > 0 && (
+                              <optgroup label="Otros Materiales (Maestro)">
+                                {otherMaterialsForSheets.map(m => (
+                                  <option key={m.id} value={String(m.id)}>
+                                    {m.name} — {formatCurrency(m.unit_cost, currency)}/{m.unit}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                          </select>
+                        )}
+                        {(!sheet.material_id || (materials || []).length === 0) && (
+                          <input
+                            type="text"
+                            value={sheet.name}
+                            onChange={(e) => {
+                              const copy = [...sheetItems];
+                              copy[idx].name = e.target.value;
+                              setSheetItems(copy);
+                            }}
+                            className="w-full p-1.5 border border-slate-200 rounded text-xs font-semibold bg-white"
+                            placeholder="Nombre de la placa o madera..."
+                          />
+                        )}
                       </div>
                       <div className="w-24">
                         <span className="text-[10px] text-slate-400 block font-bold">Cant. Placas</span>
                         <input
                           type="number"
-                          step="0.25"
-                          min="0.1"
+                          step="any"
+                          min="0"
                           value={sheet.quantity_sheets}
                           onChange={(e) => {
                             const copy = [...sheetItems];
@@ -688,7 +792,8 @@ export default function CostEstimator({
                         <span className="text-[10px] text-slate-400 block font-bold">Costo Unitario</span>
                         <input
                           type="number"
-                          step="500"
+                          step="any"
+                          min="0"
                           value={sheet.unit_cost}
                           onChange={(e) => {
                             const copy = [...sheetItems];
@@ -698,7 +803,7 @@ export default function CostEstimator({
                           className="w-full p-1.5 border border-slate-200 rounded text-xs text-right font-mono bg-white"
                         />
                       </div>
-                      <div className="w-24 text-right">
+                      <div className="w-24 text-right pb-1.5">
                         <span className="text-[10px] text-slate-400 block font-bold">Subtotal</span>
                         <span className="font-bold text-slate-800">
                           {formatCurrency(sheet.quantity_sheets * sheet.unit_cost, currency)}
@@ -707,7 +812,8 @@ export default function CostEstimator({
                       <button
                         type="button"
                         onClick={() => setSheetItems(sheetItems.filter((_, i) => i !== idx))}
-                        className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                        className="text-slate-400 hover:text-rose-600 p-1.5 cursor-pointer"
+                        title="Quitar placa"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
