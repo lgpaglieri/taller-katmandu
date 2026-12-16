@@ -291,6 +291,7 @@
   }
 
   html.dark .text-indigo-900,
+  html.dark .text-indigo-700,
   html.dark .text-indigo-600 {
     color: #a5b4fc !important;
   }
@@ -348,6 +349,7 @@
   html.dark input[type="password"],
   html.dark input[type="number"],
   html.dark input[type="date"],
+  html.dark input[type="month"],
   html.dark input[type="email"],
   html.dark input[type="file"],
   html.dark select,

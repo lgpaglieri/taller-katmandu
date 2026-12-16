@@ -391,7 +391,7 @@ app.put('/api/settings', async (req, res) => {
 // Información en tiempo real de la base de datos online
 app.get('/api/db/info', async (req, res) => {
   try {
-    const tables = ['settings', 'materials', 'products', 'orders', 'transactions', 'quotes', 'purchases', 'overhead_items'];
+    const tables = ['settings', 'materials', 'products', 'orders', 'transactions', 'quotes', 'purchases', 'overhead_items', 'marketing_spends'];
     const counts = {};
     for (const table of tables) {
       const row = await getQuery(`SELECT COUNT(*) as count FROM ${table}`);
@@ -521,6 +521,7 @@ async function buildBackupPayload(trigger = 'manual') {
   const quotes = await allQuery("SELECT * FROM quotes");
   const purchases = await allQuery("SELECT * FROM purchases");
   const overhead_items = await allQuery("SELECT * FROM overhead_items");
+  const marketing_spends = await allQuery("SELECT * FROM marketing_spends");
 
   return {
     version: '2.0',
@@ -528,7 +529,7 @@ async function buildBackupPayload(trigger = 'manual') {
     trigger,
     timezone: BACKUP_TIMEZONE,
     app: 'Taller Katmandu',
-    data: { settings, materials, products, orders, transactions, quotes, purchases, overhead_items }
+    data: { settings, materials, products, orders, transactions, quotes, purchases, overhead_items, marketing_spends }
   };
 }
 
@@ -620,6 +621,17 @@ async function restoreBackupData(data) {
           `INSERT INTO overhead_items (id, category, name, monthly_cost, purchase_value, useful_years, salvage_value, notes, created_at, purchase_value_usd, salvage_value_usd, amortization_months, currency_mode, purchase_date, purchase_price_ars, purchase_usd_rate)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [oh.id, oh.category, oh.name, oh.monthly_cost, oh.purchase_value, oh.useful_years, oh.salvage_value, oh.notes, oh.created_at, oh.purchase_value_usd ?? 0, oh.salvage_value_usd ?? 0, oh.amortization_months ?? 0, oh.currency_mode ?? 'ARS', oh.purchase_date ?? null, oh.purchase_price_ars ?? 0, oh.purchase_usd_rate ?? 0]
+        );
+      }
+    }
+
+    if (Array.isArray(data.marketing_spends)) {
+      await runQuery("DELETE FROM marketing_spends");
+      for (const ms of data.marketing_spends) {
+        await runQuery(
+          `INSERT INTO marketing_spends (id, month, channel, amount, notes, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [ms.id, ms.month, ms.channel, ms.amount ?? 0, ms.notes ?? '', ms.created_at ?? null, ms.updated_at ?? null]
         );
       }
     }
@@ -867,7 +879,8 @@ app.post('/api/db/clear', async (req, res) => {
         'quotes',
         'products',
         'materials',
-        'overhead_items'
+        'overhead_items',
+        'marketing_spends'
       ];
       for (const table of operationalTables) {
         await runQuery(`DELETE FROM ${table}`);
@@ -2851,11 +2864,12 @@ app.get('/api/business-indicators', async (req, res) => {
       ? 'all'
       : (/^\d{4}-\d{2}$/.test(requestedMonth) ? requestedMonth : currentMonth);
 
-    const [allOrdersRaw, allQuotesRaw, allTransactions, settingsRows] = await Promise.all([
+    const [allOrdersRaw, allQuotesRaw, allTransactions, settingsRows, allMarketingSpends] = await Promise.all([
       allQuery("SELECT * FROM orders ORDER BY id DESC"),
       allQuery("SELECT * FROM quotes ORDER BY id DESC"),
       allQuery("SELECT * FROM transactions ORDER BY date DESC, id DESC"),
-      allQuery("SELECT key, value FROM settings")
+      allQuery("SELECT key, value FROM settings"),
+      allQuery("SELECT * FROM marketing_spends ORDER BY month DESC, amount DESC")
     ]);
 
     const settings = {};
@@ -2872,6 +2886,7 @@ app.get('/api/business-indicators', async (req, res) => {
     allOrders.forEach(o => { const m = extractMonth(o.order_date || o.created_at); if (m) monthSet.add(m); });
     allQuotesRaw.forEach(q => { const m = extractMonth(q.date || q.created_at); if (m) monthSet.add(m); });
     allTransactions.forEach(t => { const m = extractMonth(t.date || t.created_at); if (m) monthSet.add(m); });
+    allMarketingSpends.forEach(ms => { const m = extractMonth(ms.month); if (m) monthSet.add(m); });
     const availableMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
 
     const matchesPeriod = (dateStr) => {
@@ -2898,6 +2913,7 @@ app.get('/api/business-indicators', async (req, res) => {
     const periodQuotes = allQuotesRaw.filter(q => matchesPeriod(q.date || q.created_at));
     const periodOrders = allOrders.filter(o => matchesPeriod(o.order_date || o.created_at));
     const periodTransactions = allTransactions.filter(t => matchesPeriod(t.date || t.created_at));
+    const periodMarketingSpends = allMarketingSpends.filter(ms => matchesPeriod(ms.month));
 
     // 1. CONSULTAS Y ACEPTACIÓN POR CANAL DE CONTACTO (sin duplicar quote -> order)
     const channelMap = {};
@@ -2981,17 +2997,48 @@ app.get('/api/business-indicators', async (req, res) => {
       }
     });
 
+    // Agregar inversión publicitaria del período por canal (asegurando visibilidad incluso si hubo 0 consultas)
+    const spendByChannel = {};
+    periodMarketingSpends.forEach(ms => {
+      const ch = String(ms.channel || '').trim() || 'otro';
+      const amt = Number(ms.amount) || 0;
+      if (amt > 0) {
+        spendByChannel[ch] = (spendByChannel[ch] || 0) + amt;
+        ensureChannel(ch);
+      }
+    });
+
     const channelStats = Object.values(channelMap)
       .map(c => {
         const decididos = c.aceptados + c.rechazados;
+        const inversionPublicidad = Math.round(spendByChannel[c.channel] || 0);
+        const cpl = inversionPublicidad > 0 && c.consultas > 0
+          ? Math.round(inversionPublicidad / c.consultas)
+          : null;
+        const cac = inversionPublicidad > 0 && c.aceptados > 0
+          ? Math.round(inversionPublicidad / c.aceptados)
+          : null;
+        const roas = inversionPublicidad > 0
+          ? Math.round((c.facturacionAprobada / inversionPublicidad) * 100) / 100
+          : null;
+        const roiPct = inversionPublicidad > 0
+          ? Math.round(((c.facturacionAprobada - inversionPublicidad) / inversionPublicidad) * 1000) / 10
+          : null;
+
         return {
           ...c,
+          facturacionAprobada: Math.round(c.facturacionAprobada),
           tasaAceptacion: c.consultas > 0 ? Math.round((c.aceptados / c.consultas) * 1000) / 10 : 0,
           tasaSobreDecididos: decididos > 0 ? Math.round((c.aceptados / decididos) * 1000) / 10 : null,
-          ticketPromedio: c.aceptados > 0 ? Math.round(c.facturacionAprobada / c.aceptados) : 0
+          ticketPromedio: c.aceptados > 0 ? Math.round(c.facturacionAprobada / c.aceptados) : 0,
+          inversionPublicidad,
+          cpl,
+          cac,
+          roas,
+          roiPct
         };
       })
-      .sort((a, b) => (b.consultas - a.consultas) || (b.facturacionAprobada - a.facturacionAprobada));
+      .sort((a, b) => (b.consultas - a.consultas) || (b.inversionPublicidad - a.inversionPublicidad) || (b.facturacionAprobada - a.facturacionAprobada));
 
     const totalDecididosGlobal = totalAceptados + totalRechazados;
     const tasaAceptacionGlobal = totalConsultas > 0
@@ -3258,6 +3305,35 @@ app.get('/api/business-indicators', async (req, res) => {
       .map(m => ({ ...m, amount: Math.round(m.amount) }))
       .sort((a, b) => b.count - a.count);
 
+    // 5. RESUMEN MARKETING: INVERSIÓN PUBLICITARIA, CPL, CAC Y ROAS
+    const totalInversionPublicidad = Math.round(
+      periodMarketingSpends.reduce((s, ms) => s + (Number(ms.amount) || 0), 0)
+    );
+    const paidChannels = channelStats.filter(c => c.inversionPublicidad > 0);
+    const consultasPauta = paidChannels.reduce((s, c) => s + c.consultas, 0);
+    const aceptadosPauta = paidChannels.reduce((s, c) => s + c.aceptados, 0);
+    const facturacionPauta = Math.round(paidChannels.reduce((s, c) => s + c.facturacionAprobada, 0));
+
+    const cplPauta = totalInversionPublicidad > 0 && consultasPauta > 0
+      ? Math.round(totalInversionPublicidad / consultasPauta)
+      : null;
+    const cacPauta = totalInversionPublicidad > 0 && aceptadosPauta > 0
+      ? Math.round(totalInversionPublicidad / aceptadosPauta)
+      : null;
+    const roasPauta = totalInversionPublicidad > 0
+      ? Math.round((facturacionPauta / totalInversionPublicidad) * 100) / 100
+      : null;
+    const cacGlobal = totalInversionPublicidad > 0 && totalAceptados > 0
+      ? Math.round(totalInversionPublicidad / totalAceptados)
+      : null;
+    const roasGlobal = totalInversionPublicidad > 0
+      ? Math.round((ticketPeriod.facturacionTotalPedidos / totalInversionPublicidad) * 100) / 100
+      : null;
+    const cacBaseForRatio = cacPauta || cacGlobal;
+    const relacionTicketCac = cacBaseForRatio && ticketPeriod.ticketPromedio > 0
+      ? Math.round((ticketPeriod.ticketPromedio / cacBaseForRatio) * 10) / 10
+      : null;
+
     res.json({
       period: {
         selectedMonth,
@@ -3277,6 +3353,20 @@ app.get('/api/business-indicators', async (req, res) => {
         motivosRechazo
       },
       canales: channelStats,
+      marketing: {
+        totalInversion: totalInversionPublicidad,
+        canalesConPauta: paidChannels.length,
+        consultasPauta,
+        aceptadosPauta,
+        facturacionPauta,
+        cplPauta,
+        cacPauta,
+        roasPauta,
+        cacGlobal,
+        roasGlobal,
+        relacionTicketCac,
+        spends: periodMarketingSpends
+      },
       productosMasVendidos: topProducts,
       ticket: {
         ...ticketPeriod,
@@ -3307,6 +3397,65 @@ app.get('/api/business-indicators', async (req, res) => {
         topClientes
       }
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// CRUD de Inversión Publicitaria por Canal y Mes (para cálculo de CAC y ROAS)
+app.get('/api/marketing-spends', async (req, res) => {
+  try {
+    const month = String(req.query.month || '').trim();
+    const rows = month && /^\d{4}-\d{2}$/.test(month)
+      ? await allQuery("SELECT * FROM marketing_spends WHERE month = ? ORDER BY amount DESC", [month])
+      : await allQuery("SELECT * FROM marketing_spends ORDER BY month DESC, amount DESC");
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/marketing-spends', async (req, res) => {
+  try {
+    const month = String(req.body?.month || '').trim();
+    const channel = String(req.body?.channel || '').trim();
+    const amount = Number(req.body?.amount);
+    const notes = String(req.body?.notes || '').trim();
+
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      return res.status(400).json({ error: 'Mes inválido. Usá el formato AAAA-MM.' });
+    }
+    if (!channel) {
+      return res.status(400).json({ error: 'Seleccioná un canal de publicidad.' });
+    }
+    if (!Number.isFinite(amount) || amount < 0) {
+      return res.status(400).json({ error: 'Ingresá un monto de inversión válido.' });
+    }
+
+    await runQuery(
+      `INSERT INTO marketing_spends (month, channel, amount, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
+       ON CONFLICT(month, channel) DO UPDATE SET
+         amount = excluded.amount,
+         notes = excluded.notes,
+         updated_at = datetime('now')`,
+      [month, channel, amount, notes]
+    );
+
+    const saved = await getQuery(
+      "SELECT * FROM marketing_spends WHERE month = ? AND channel = ?",
+      [month, channel]
+    );
+    res.status(201).json(saved);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/marketing-spends/:id', async (req, res) => {
+  try {
+    await runQuery("DELETE FROM marketing_spends WHERE id = ?", [req.params.id]);
+    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

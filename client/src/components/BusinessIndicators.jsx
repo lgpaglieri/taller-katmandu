@@ -18,11 +18,16 @@ import {
   Percent,
   ArrowUpRight,
   ArrowDownRight,
-  Loader2
+  Loader2,
+  Plus,
+  Trash2,
+  DollarSign,
+  Sparkles
 } from 'lucide-react';
 import { api } from '../services/api';
 import {
   formatCurrency,
+  CONTACT_CHANNELS,
   getContactChannelLabel,
   CATEGORY_LABELS,
   PAYMENT_METHODS
@@ -58,6 +63,15 @@ export default function BusinessIndicators({ settings }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  // Formulario de carga/edición de inversión publicitaria mensual por canal
+  const [spendForm, setSpendForm] = useState({
+    month: '',
+    channel: 'instagram',
+    amount: '',
+    notes: ''
+  });
+  const [savingSpend, setSavingSpend] = useState(false);
+
   const loadIndicators = useCallback(async (monthParam) => {
     try {
       setLoading(true);
@@ -68,12 +82,54 @@ export default function BusinessIndicators({ settings }) {
       if (!monthParam && res?.period?.selectedMonth) {
         setSelectedMonth(res.period.selectedMonth);
       }
+      setSpendForm(prev => ({
+        ...prev,
+        month: (!monthParam || monthParam === 'all')
+          ? (prev.month || res?.period?.currentMonth || '')
+          : monthParam
+      }));
     } catch (err) {
       setError(err.message || 'No se pudieron cargar los indicadores del negocio.');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleSaveSpend = async (e) => {
+    e.preventDefault();
+    const targetMonth = spendForm.month || data?.period?.currentMonth;
+    if (!targetMonth || !spendForm.channel) return;
+    const amt = parseFloat(spendForm.amount);
+    if (!Number.isFinite(amt) || amt < 0) {
+      alert('Ingresá un monto de inversión válido.');
+      return;
+    }
+    try {
+      setSavingSpend(true);
+      await api.saveMarketingSpend({
+        month: targetMonth,
+        channel: spendForm.channel,
+        amount: amt,
+        notes: spendForm.notes
+      });
+      setSpendForm(prev => ({ ...prev, amount: '', notes: '' }));
+      await loadIndicators(selectedMonth || undefined);
+    } catch (err) {
+      alert('Error al guardar inversión: ' + err.message);
+    } finally {
+      setSavingSpend(false);
+    }
+  };
+
+  const handleDeleteSpend = async (id) => {
+    if (!confirm('¿Eliminar este registro de inversión publicitaria?')) return;
+    try {
+      await api.deleteMarketingSpend(id);
+      await loadIndicators(selectedMonth || undefined);
+    } catch (err) {
+      alert('Error al eliminar inversión: ' + err.message);
+    }
+  };
 
   useEffect(() => {
     loadIndicators(selectedMonth || undefined);
@@ -106,11 +162,13 @@ export default function BusinessIndicators({ settings }) {
   const period = data?.period || {};
   const commercial = data?.resumenComercial || {};
   const channels = data?.canales || [];
+  const marketing = data?.marketing || {};
   const topProducts = data?.productosMasVendidos || [];
   const ticket = data?.ticket || {};
   const cashflow = data?.caja || {};
   const ops = data?.operacion || {};
   const clients = data?.clientes || {};
+  const hasAnyAdSpend = (marketing.totalInversion || 0) > 0;
 
   const periodLabel = period.isAllTime ? 'Histórico Completo' : formatMonthLabel(period.selectedMonth);
   const maxTrendVal = Math.max(
@@ -326,9 +384,16 @@ export default function BusinessIndicators({ settings }) {
                     <th className="py-3 px-3 text-center">Aceptados</th>
                     <th className="py-3 px-3 text-center">No Aprob.</th>
                     <th className="py-3 px-3 text-center">En Espera</th>
-                    <th className="py-3 px-4 w-48">Tasa de Aceptación</th>
-                    <th className="py-3 px-4 text-right">Facturación Aprobada</th>
-                    <th className="py-3 px-4 text-right">Ticket Medio</th>
+                    <th className="py-3 px-4 w-44">Tasa de Aceptación</th>
+                    <th className="py-3 px-3 text-right">Facturación</th>
+                    <th className="py-3 px-3 text-right">Ticket Medio</th>
+                    {hasAnyAdSpend && (
+                      <>
+                        <th className="py-3 px-3 text-right">Inversión</th>
+                        <th className="py-3 px-3 text-right">CAC</th>
+                        <th className="py-3 px-3 text-right">ROAS</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -362,12 +427,37 @@ export default function BusinessIndicators({ settings }) {
                           <span className="font-black text-slate-800 w-11 text-right">{ch.tasaAceptacion}%</span>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-right font-black text-slate-900 whitespace-nowrap">
+                      <td className="py-3 px-3 text-right font-black text-slate-900 whitespace-nowrap">
                         {formatCurrency(ch.facturacionAprobada, currency)}
                       </td>
-                      <td className="py-3 px-4 text-right font-semibold text-amber-800 whitespace-nowrap">
+                      <td className="py-3 px-3 text-right font-semibold text-amber-800 whitespace-nowrap">
                         {ch.ticketPromedio > 0 ? formatCurrency(ch.ticketPromedio, currency) : '-'}
                       </td>
+                      {hasAnyAdSpend && (
+                        <>
+                          <td className="py-3 px-3 text-right font-semibold text-slate-600 whitespace-nowrap">
+                            {ch.inversionPublicidad > 0 ? formatCurrency(ch.inversionPublicidad, currency) : '-'}
+                          </td>
+                          <td className="py-3 px-3 text-right font-bold text-indigo-700 whitespace-nowrap">
+                            {ch.cac !== null && ch.cac !== undefined ? formatCurrency(ch.cac, currency) : '-'}
+                          </td>
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                            {ch.roas !== null && ch.roas !== undefined ? (
+                              <span className={`inline-block font-black px-2 py-0.5 rounded-full text-[11px] ${
+                                ch.roas >= 4
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : ch.roas >= 2
+                                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                              }`}>
+                                {ch.roas}x
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                        </>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -417,11 +507,233 @@ export default function BusinessIndicators({ settings }) {
                       <span className="text-slate-500">Ticket:</span>
                       <b className="text-amber-700">{ch.ticketPromedio > 0 ? formatCurrency(ch.ticketPromedio, currency) : '-'}</b>
                     </div>
+                    {ch.inversionPublicidad > 0 && (
+                      <>
+                        <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 flex justify-between">
+                          <span className="text-slate-500">CAC:</span>
+                          <b className="text-indigo-700">{ch.cac !== null ? formatCurrency(ch.cac, currency) : '-'}</b>
+                        </div>
+                        <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 flex justify-between">
+                          <span className="text-slate-500">ROAS:</span>
+                          <b className={ch.roas >= 4 ? 'text-emerald-700' : ch.roas >= 2 ? 'text-amber-700' : 'text-rose-700'}>
+                            {ch.roas !== null ? `${ch.roas}x` : '-'}
+                          </b>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}
             </div>
           </>
+        )}
+      </div>
+
+      {/* SECCIÓN 2.5: INVERSIÓN PUBLICITARIA, CAC Y ROAS */}
+      <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                Publicidad, CAC y ROAS ({periodLabel})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Cargá tu inversión mensual por canal (Instagram, Meta Ads, Google, etc.) para saber cuánto te cuesta cada venta y cuánto retorna cada peso invertido.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* 4 Tarjetas KPI de Pauta: Inversión, CPL, CAC, ROAS */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+              <DollarSign className="w-3 h-3 text-amber-700" /> Inversión en Pauta
+            </span>
+            <div className="text-xl font-black text-slate-900">
+              {formatCurrency(marketing.totalInversion || 0, currency)}
+            </div>
+            <span className="text-[11px] text-slate-500 block">
+              {marketing.canalesConPauta || 0} canal(es) con inversión cargada
+            </span>
+          </div>
+
+          <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+              CPL (Costo por Consulta)
+            </span>
+            <div className="text-xl font-black text-blue-700">
+              {marketing.cplPauta !== null && marketing.cplPauta !== undefined
+                ? formatCurrency(marketing.cplPauta, currency)
+                : '—'}
+            </div>
+            <span className="text-[11px] text-slate-500 block">
+              {marketing.consultasPauta || 0} consulta(s) desde canales pagos
+            </span>
+          </div>
+
+          <div className="bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-200 space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-900 block">
+              CAC (Costo por Venta)
+            </span>
+            <div className="text-xl font-black text-indigo-700">
+              {marketing.cacPauta !== null && marketing.cacPauta !== undefined
+                ? formatCurrency(marketing.cacPauta, currency)
+                : (marketing.cacGlobal !== null && marketing.cacGlobal !== undefined
+                    ? formatCurrency(marketing.cacGlobal, currency)
+                    : '—')}
+            </div>
+            <span className="text-[11px] text-slate-600 block">
+              {marketing.relacionTicketCac
+                ? <>Tu ticket cubre <b>{marketing.relacionTicketCac}x</b> el CAC</>
+                : `${marketing.aceptadosPauta || 0} venta(s) cerrada(s) en pauta`}
+            </span>
+          </div>
+
+          <div className={`p-3.5 rounded-xl border space-y-1 ${
+            marketing.roasPauta >= 4
+              ? 'bg-emerald-50/70 border-emerald-200'
+              : marketing.roasPauta >= 2
+                ? 'bg-amber-50/70 border-amber-200'
+                : marketing.totalInversion > 0
+                  ? 'bg-rose-50/70 border-rose-200'
+                  : 'bg-slate-50 border-slate-200'
+          }`}>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 block">
+              ROAS (Retorno Publicitario)
+            </span>
+            <div className={`text-xl font-black ${
+              marketing.roasPauta >= 4
+                ? 'text-emerald-700'
+                : marketing.roasPauta >= 2
+                  ? 'text-amber-700'
+                  : marketing.totalInversion > 0
+                    ? 'text-rose-700'
+                    : 'text-slate-900'
+            }`}>
+              {marketing.roasPauta !== null && marketing.roasPauta !== undefined
+                ? `${marketing.roasPauta}x`
+                : '—'}
+            </div>
+            <span className="text-[11px] text-slate-600 block">
+              {marketing.roasPauta !== null && marketing.roasPauta !== undefined
+                ? <>Cada {currency}1 generó <b>{currency}{marketing.roasPauta.toLocaleString('es-AR')}</b> en ventas</>
+                : 'Cargá tu gasto de pauta abajo'}
+            </span>
+          </div>
+        </div>
+
+        {/* Formulario Rápido de Carga de Inversión Publicitaria */}
+        <form onSubmit={handleSaveSpend} className="bg-slate-50 p-3.5 sm:p-4 rounded-xl border border-slate-200 space-y-3">
+          <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+            <Plus className="w-4 h-4 text-amber-700" />
+            Cargar o Actualizar Inversión Publicitaria Mensual
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">Mes</label>
+              <input
+                type="month"
+                required
+                value={spendForm.month || period.currentMonth || ''}
+                onChange={(e) => setSpendForm(prev => ({ ...prev, month: e.target.value }))}
+                className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white font-semibold"
+              />
+            </div>
+            <div className="lg:col-span-3">
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">Canal de Pauta</label>
+              <select
+                value={spendForm.channel}
+                onChange={(e) => setSpendForm(prev => ({ ...prev, channel: e.target.value }))}
+                className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white font-semibold"
+              >
+                {CONTACT_CHANNELS.map(ch => (
+                  <option key={ch.id} value={ch.id}>{ch.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">Inversión ({currency})</label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                required
+                placeholder="Ej: 85000"
+                value={spendForm.amount}
+                onChange={(e) => setSpendForm(prev => ({ ...prev, amount: e.target.value }))}
+                className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white font-bold"
+              />
+            </div>
+            <div className="lg:col-span-3">
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">Campaña / Nota (opcional)</label>
+              <input
+                type="text"
+                placeholder="Ej: Meta Ads Reels muebles TV"
+                value={spendForm.notes}
+                onChange={(e) => setSpendForm(prev => ({ ...prev, notes: e.target.value }))}
+                className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+            <div className="lg:col-span-2">
+              <button
+                type="submit"
+                disabled={savingSpend}
+                className="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-2 px-3 rounded-lg text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {savingSpend ? 'Guardando...' : 'Guardar Pauta'}
+              </button>
+            </div>
+          </div>
+        </form>
+
+        {/* Listado de Inversiones Cargadas del Período */}
+        {(marketing.spends || []).length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Inversiones Registradas ({periodLabel})
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {(marketing.spends || []).map(sp => (
+                <div key={sp.id} className="bg-slate-50 px-3 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setSpendForm({
+                      month: sp.month,
+                      channel: sp.channel,
+                      amount: String(sp.amount),
+                      notes: sp.notes || ''
+                    })}
+                    className="text-left min-w-0 flex-1 cursor-pointer"
+                    title="Clic para editar esta inversión"
+                  >
+                    <div className="font-bold text-slate-900 truncate">
+                      {getContactChannelLabel(sp.channel)}{' '}
+                      <span className="text-[10px] font-semibold text-slate-400">({formatShortMonth(sp.month)})</span>
+                    </div>
+                    {sp.notes && (
+                      <div className="text-[11px] text-slate-500 truncate">{sp.notes}</div>
+                    )}
+                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-black text-amber-800">{formatCurrency(sp.amount, currency)}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSpend(sp.id)}
+                      className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                      title="Eliminar inversión"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </div>
 

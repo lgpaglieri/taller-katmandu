@@ -244,6 +244,20 @@ async function initDatabase() {
     )
   `);
 
+  // Inversión Publicitaria por Canal y Mes (para CAC y ROAS)
+  await runQuery(`
+    CREATE TABLE IF NOT EXISTS marketing_spends (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      month TEXT NOT NULL,         -- 'YYYY-MM'
+      channel TEXT NOT NULL,       -- 'instagram', 'facebook', 'google', 'mercadolibre', 'whatsapp', 'web', 'otro'
+      amount REAL NOT NULL DEFAULT 0,
+      notes TEXT,
+      created_at TEXT,
+      updated_at TEXT,
+      UNIQUE(month, channel)
+    )
+  `);
+
   // Migraciones automáticas seguras para columnas de aprobación/rechazo
   try {
     await runQuery(`ALTER TABLE quotes ADD COLUMN rejection_reason TEXT`);

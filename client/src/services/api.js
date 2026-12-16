@@ -121,6 +121,9 @@ export const api = {
     const query = new URLSearchParams(params).toString();
     return request(`/business-indicators${query ? `?${query}` : ''}`);
   },
+  getMarketingSpends: (month) => request(`/marketing-spends${month ? `?month=${encodeURIComponent(month)}` : ''}`),
+  saveMarketingSpend: (data) => request('/marketing-spends', { method: 'POST', body: JSON.stringify(data) }),
+  deleteMarketingSpend: (id) => request(`/marketing-spends/${id}`, { method: 'DELETE' }),
 
   // Cotizador y Presupuestos
   getQuotes: () => request('/quotes'),
