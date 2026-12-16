@@ -562,9 +562,9 @@ async function restoreBackupData(data) {
       await runQuery("DELETE FROM products");
       for (const p of data.products) {
         await runQuery(
-          `INSERT INTO products (id, code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [p.id, p.code, p.name, p.category, p.description, p.dimensions, p.estimated_hours, p.base_cost, p.sale_price, p.images, p.blueprints, p.cutlist, p.fittings, p.created_at, p.updated_at]
+          `INSERT INTO products (id, code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at, materials_cost, overhead_cost, labor_cost, markup_percent)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [p.id, p.code, p.name, p.category, p.description, p.dimensions, p.estimated_hours, p.base_cost, p.sale_price, p.images, p.blueprints, p.cutlist, p.fittings, p.created_at, p.updated_at, p.materials_cost ?? 0, p.overhead_cost ?? 0, p.labor_cost ?? 0, p.markup_percent ?? 45]
         );
       }
     }
@@ -1003,11 +1003,28 @@ app.get('/api/products/:id', async (req, res) => {
 
 app.post('/api/products', async (req, res) => {
   try {
-    const { code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings } = req.body;
+    const {
+      code,
+      name,
+      category,
+      description,
+      dimensions,
+      estimated_hours,
+      base_cost,
+      sale_price,
+      materials_cost,
+      overhead_cost,
+      labor_cost,
+      markup_percent,
+      images,
+      blueprints,
+      cutlist,
+      fittings
+    } = req.body;
     const finalCode = code || `PRD-${Date.now().toString().slice(-4)}`;
     const result = await runQuery(
-      `INSERT INTO products (code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+      `INSERT INTO products (code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, materials_cost, overhead_cost, labor_cost, markup_percent, images, blueprints, cutlist, fittings, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
       [
         finalCode,
         name,
@@ -1017,6 +1034,10 @@ app.post('/api/products', async (req, res) => {
         Number(estimated_hours) || 0,
         Number(base_cost) || 0,
         Number(sale_price) || 0,
+        Number(materials_cost) || 0,
+        Number(overhead_cost) || 0,
+        Number(labor_cost) || 0,
+        markup_percent !== undefined && markup_percent !== '' ? Number(markup_percent) : 45,
         JSON.stringify(images || []),
         JSON.stringify(blueprints || []),
         JSON.stringify(cutlist || []),
@@ -1039,9 +1060,29 @@ app.post('/api/products', async (req, res) => {
 app.put('/api/products/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings } = req.body;
+    const {
+      code,
+      name,
+      category,
+      description,
+      dimensions,
+      estimated_hours,
+      base_cost,
+      sale_price,
+      materials_cost,
+      overhead_cost,
+      labor_cost,
+      markup_percent,
+      images,
+      blueprints,
+      cutlist,
+      fittings
+    } = req.body;
+    const existing = await getQuery("SELECT images, blueprints FROM products WHERE id = ?", [id]);
+    const finalImages = images !== undefined ? JSON.stringify(images || []) : (existing?.images || '[]');
+    const finalBlueprints = blueprints !== undefined ? JSON.stringify(blueprints || []) : (existing?.blueprints || '[]');
     await runQuery(
-      `UPDATE products SET code=?, name=?, category=?, description=?, dimensions=?, estimated_hours=?, base_cost=?, sale_price=?, images=?, blueprints=?, cutlist=?, fittings=?, updated_at=datetime('now')
+      `UPDATE products SET code=?, name=?, category=?, description=?, dimensions=?, estimated_hours=?, base_cost=?, sale_price=?, materials_cost=?, overhead_cost=?, labor_cost=?, markup_percent=?, images=?, blueprints=?, cutlist=?, fittings=?, updated_at=datetime('now')
        WHERE id = ?`,
       [
         code,
@@ -1052,8 +1093,12 @@ app.put('/api/products/:id', async (req, res) => {
         Number(estimated_hours) || 0,
         Number(base_cost) || 0,
         Number(sale_price) || 0,
-        JSON.stringify(images || []),
-        JSON.stringify(blueprints || []),
+        Number(materials_cost) || 0,
+        Number(overhead_cost) || 0,
+        Number(labor_cost) || 0,
+        markup_percent !== undefined && markup_percent !== '' ? Number(markup_percent) : 45,
+        finalImages,
+        finalBlueprints,
         JSON.stringify(cutlist || []),
         JSON.stringify(fittings || []),
         id

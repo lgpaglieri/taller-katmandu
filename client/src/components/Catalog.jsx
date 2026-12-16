@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Layers, 
   Plus, 
@@ -18,7 +18,11 @@ import {
   AlertCircle,
   FileSpreadsheet,
   Scissors,
-  Sparkles
+  Sparkles,
+  Factory,
+  Calculator,
+  Percent,
+  TrendingUp
 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 import { api } from '../services/api';
@@ -33,6 +37,16 @@ export default function Catalog({
   onOptimizeCutlist
 }) {
   const currency = settings?.currency_symbol || '$';
+  const defaultMarkup = Number(settings?.default_markup_percent) || 45;
+  const hourlyWorkshopRate = settings?.hourly_workshop_rate !== undefined && settings?.hourly_workshop_rate !== ''
+    ? Number(settings.hourly_workshop_rate)
+    : 8500;
+
+  const [liveOverheadRate, setLiveOverheadRate] = useState(null);
+  const hourlyOverheadRate = liveOverheadRate !== null
+    ? liveOverheadRate
+    : (Number(settings?.hourly_overhead_rate) || 0);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   
@@ -51,11 +65,61 @@ export default function Catalog({
     description: '',
     dimensions: '',
     estimated_hours: 10,
+    materials_cost: 0,
+    include_labor: false,
+    markup_percent: defaultMarkup,
     base_cost: 0,
     sale_price: 0,
+    images: [],
+    blueprints: [],
     cutlist: [],
     fittings: []
   });
+
+  // Mantener la tasa horaria de Carga Fabril siempre sincronizada con el módulo de Carga Fabril
+  const refreshOverheadRate = async (syncOpenEditor = false) => {
+    try {
+      const ov = await api.getOverhead();
+      if (ov?.summary && ov.summary.hourlyOverheadRate !== undefined) {
+        const freshRate = Number(ov.summary.hourlyOverheadRate) || 0;
+        setLiveOverheadRate(prev => {
+          if (syncOpenEditor && prev !== null && prev !== freshRate) {
+            setFormData(curr => {
+              const h = Math.max(0, Number(curr.estimated_hours) || 0);
+              const mat = Math.max(0, Number(curr.materials_cost) || 0);
+              const oh = Math.round(h * freshRate);
+              const lab = curr.include_labor ? Math.round(h * hourlyWorkshopRate) : 0;
+              const total = mat + oh + lab;
+              const mk = Math.max(0, Number(curr.markup_percent) || 0);
+              return {
+                ...curr,
+                base_cost: total,
+                sale_price: Math.round(total * (1 + mk / 100))
+              };
+            });
+          }
+          return freshRate;
+        });
+      }
+    } catch {
+      // Si falla, queda usando settings.hourly_overhead_rate
+    }
+  };
+
+  useEffect(() => {
+    refreshOverheadRate(false);
+  }, [settings?.hourly_overhead_rate]);
+
+  const computeCostSnapshot = (hoursVal, matCostVal, includeLaborVal, markupVal, overheadRate = hourlyOverheadRate) => {
+    const h = Math.max(0, Number(hoursVal) || 0);
+    const mat = Math.max(0, Number(matCostVal) || 0);
+    const oh = Math.round(h * overheadRate);
+    const lab = includeLaborVal ? Math.round(h * hourlyWorkshopRate) : 0;
+    const total = mat + oh + lab;
+    const mk = Math.max(0, Number(markupVal) || 0);
+    const suggested = Math.round(total * (1 + mk / 100));
+    return { overhead: oh, labor: lab, totalCost: total, salePrice: suggested };
+  };
 
   // Categorías únicas
   const categories = ['all', ...new Set(products.map(p => p.category).filter(Boolean))];
@@ -72,16 +136,25 @@ export default function Catalog({
 
   // Abrir modal de creación
   const handleOpenCreate = () => {
+    refreshOverheadRate(true);
     setEditingProduct(null);
+    const initialHours = 12;
+    const initialMatCost = 0;
+    const snap = computeCostSnapshot(initialHours, initialMatCost, false, defaultMarkup);
     setFormData({
       code: `PRD-${Date.now().toString().slice(-4)}`,
       name: '',
       category: 'Cocinas',
       description: '',
       dimensions: 'Alto 850 x Ancho 1200 x Prof 600 mm',
-      estimated_hours: 12,
-      base_cost: 85000,
-      sale_price: 180000,
+      estimated_hours: initialHours,
+      materials_cost: initialMatCost,
+      include_labor: false,
+      markup_percent: defaultMarkup,
+      base_cost: snap.totalCost,
+      sale_price: snap.salePrice,
+      images: [],
+      blueprints: [],
       cutlist: [
         { piece_name: 'Lateral Izquierdo', qty: 1, length: 730, width: 580, thickness: 18, material: 'Melamina 18mm', grain: 'Veta a lo largo', edge_L1: '2mm', edge_L2: 'No', edge_W1: '0.45mm', edge_W2: 'No', notes: '' },
         { piece_name: 'Lateral Derecho', qty: 1, length: 730, width: 580, thickness: 18, material: 'Melamina 18mm', grain: 'Veta a lo largo', edge_L1: '2mm', edge_L2: 'No', edge_W1: '0.45mm', edge_W2: 'No', notes: '' },
@@ -98,31 +171,131 @@ export default function Catalog({
 
   // Abrir modal de edición
   const handleOpenEdit = (p) => {
+    refreshOverheadRate(true);
     setEditingProduct(p);
+    const hours = Number(p.estimated_hours) || 0;
+    const savedOverhead = Math.round(hours * hourlyOverheadRate);
+    const hasSavedMaterials = Number(p.materials_cost) > 0 || Number(p.overhead_cost) > 0;
+    const matCost = hasSavedMaterials
+      ? (Number(p.materials_cost) || 0)
+      : Math.max(0, (Number(p.base_cost) || 0) - savedOverhead);
+    const includeLabor = Number(p.labor_cost) > 0;
+    const laborCost = includeLabor ? Math.round(hours * hourlyWorkshopRate) : 0;
+    const totalCost = matCost + savedOverhead + laborCost;
+
+    let markup = defaultMarkup;
+    if (p.markup_percent !== undefined && p.markup_percent !== null && Number(p.markup_percent) >= 0 && hasSavedMaterials) {
+      markup = Number(p.markup_percent);
+    } else if (totalCost > 0 && Number(p.sale_price) > 0) {
+      markup = Math.max(0, Math.round(((Number(p.sale_price) - totalCost) / totalCost) * 1000) / 10);
+    }
+
+    const overheadChanged = hasSavedMaterials && savedOverhead !== (Number(p.overhead_cost) || 0);
+    const suggestedPrice = Number(p.sale_price) > 0 && !overheadChanged
+      ? Number(p.sale_price)
+      : Math.round(totalCost * (1 + markup / 100));
+
     setFormData({
       code: p.code || '',
       name: p.name || '',
       category: p.category || 'Cocinas',
       description: p.description || '',
       dimensions: p.dimensions || '',
-      estimated_hours: p.estimated_hours || 0,
-      base_cost: p.base_cost || 0,
-      sale_price: p.sale_price || 0,
+      estimated_hours: hours,
+      materials_cost: matCost,
+      include_labor: includeLabor,
+      markup_percent: markup,
+      base_cost: totalCost,
+      sale_price: suggestedPrice,
+      images: p.images || [],
+      blueprints: p.blueprints || [],
       cutlist: p.cutlist || [],
       fittings: p.fittings || []
     });
     setIsEditorOpen(true);
   };
 
+  // Actualizar campos de costos manteniendo sincronizados Costo Total, Margen y Precio de Venta Sugerido
+  const handleCostFieldChange = (patch) => {
+    setFormData(prev => {
+      const next = { ...prev, ...patch };
+      const snap = computeCostSnapshot(
+        next.estimated_hours,
+        next.materials_cost,
+        next.include_labor,
+        next.markup_percent
+      );
+      return {
+        ...next,
+        base_cost: snap.totalCost,
+        sale_price: snap.salePrice
+      };
+    });
+  };
+
+  // Si el usuario escribe un precio de venta manualmente, recalcular el margen equivalente
+  const handleManualSalePriceChange = (val) => {
+    setFormData(prev => {
+      const snap = computeCostSnapshot(
+        prev.estimated_hours,
+        prev.materials_cost,
+        prev.include_labor,
+        prev.markup_percent
+      );
+      const priceNum = Math.max(0, Number(val) || 0);
+      const newMarkup = snap.totalCost > 0
+        ? Math.max(0, Math.round(((priceNum - snap.totalCost) / snap.totalCost) * 1000) / 10)
+        : prev.markup_percent;
+      return {
+        ...prev,
+        base_cost: snap.totalCost,
+        sale_price: val,
+        markup_percent: newMarkup
+      };
+    });
+  };
+
+  // Redondear precio de venta sugerido al múltiplo de $1.000 más cercano
+  const handleRoundSalePrice = () => {
+    const current = Number(formData.sale_price) || 0;
+    if (current <= 0) return;
+    const rounded = Math.round(current / 1000) * 1000;
+    handleManualSalePriceChange(rounded);
+  };
+
+  // Valores en vivo del editor
+  const editorHours = Math.max(0, Number(formData.estimated_hours) || 0);
+  const editorMaterialsCost = Math.max(0, Number(formData.materials_cost) || 0);
+  const editorOverheadCost = Math.round(editorHours * hourlyOverheadRate);
+  const editorPotentialLaborCost = Math.round(editorHours * hourlyWorkshopRate);
+  const editorLaborCost = formData.include_labor ? editorPotentialLaborCost : 0;
+  const editorTotalCost = editorMaterialsCost + editorOverheadCost + editorLaborCost;
+  const editorSalePrice = Math.max(0, Number(formData.sale_price) || 0);
+  const editorProfitAmount = editorSalePrice - editorTotalCost;
+  const editorMarginOnSale = editorSalePrice > 0 ? Math.round((editorProfitAmount / editorSalePrice) * 1000) / 10 : 0;
+
   // Guardar producto
   const handleSaveProduct = async (e) => {
     e.preventDefault();
+    const payload = {
+      ...formData,
+      estimated_hours: editorHours,
+      materials_cost: editorMaterialsCost,
+      overhead_cost: editorOverheadCost,
+      labor_cost: editorLaborCost,
+      markup_percent: Number(formData.markup_percent) || 0,
+      base_cost: editorTotalCost,
+      sale_price: editorSalePrice
+    };
     try {
       if (editingProduct) {
-        await api.updateProduct(editingProduct.id, formData);
+        const updated = await api.updateProduct(editingProduct.id, payload);
+        if (selectedProduct && selectedProduct.id === editingProduct.id) {
+          setSelectedProduct(updated);
+        }
         alert('Producto actualizado con éxito');
       } else {
-        await api.createProduct(formData);
+        await api.createProduct(payload);
         alert('Producto creado con éxito');
       }
       setIsEditorOpen(false);
@@ -305,11 +478,18 @@ export default function Catalog({
               <div className="p-4 bg-slate-50 border-t border-slate-100 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="text-[10px] text-slate-400 font-bold uppercase block">Costo Base</span>
-                    <span className="text-xs font-semibold text-slate-600">{formatCurrency(product.base_cost, currency)}</span>
+                    <span className="text-[10px] text-slate-400 font-bold uppercase block">Costo Total</span>
+                    <span className="text-xs font-semibold text-slate-700">{formatCurrency(product.base_cost, currency)}</span>
+                    {(Number(product.materials_cost) > 0 || Number(product.overhead_cost) > 0) && (
+                      <span className="text-[10px] text-slate-400 block">
+                        Mat: {formatCurrency(product.materials_cost || 0, currency)} · CF: {formatCurrency(product.overhead_cost || 0, currency)}
+                      </span>
+                    )}
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] text-slate-400 font-bold uppercase block">Precio Sugerido ({marginPercent}% mg)</span>
+                    <span className="text-[10px] text-slate-400 font-bold uppercase block">
+                      Precio Sugerido ({product.base_cost > 0 ? `+${Math.round(((product.sale_price - product.base_cost) / product.base_cost) * 100)}%` : `${marginPercent}%`})
+                    </span>
                     <span className="text-base font-extrabold text-amber-800">{formatCurrency(product.sale_price, currency)}</span>
                   </div>
                 </div>
@@ -399,19 +579,36 @@ export default function Catalog({
 
             <div className="p-4 sm:p-6 space-y-5 sm:space-y-6">
               
-              {/* Información y Dimensiones */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+              {/* Información, Costos y Dimensiones */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div>
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Dimensiones Generales</span>
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Dimensiones</span>
                   <span className="font-bold text-slate-800 text-xs">{selectedProduct.dimensions || 'No especificadas'}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Tiempo Estimado Taller</span>
-                  <span className="font-bold text-slate-800 text-xs">{selectedProduct.estimated_hours} Horas Hombre</span>
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Tiempo & Carga Fabril</span>
+                  <span className="font-bold text-slate-800 text-xs block">{selectedProduct.estimated_hours} hs taller</span>
+                  <span className="text-[11px] text-slate-500">
+                    CF: {formatCurrency(selectedProduct.overhead_cost || Math.round((Number(selectedProduct.estimated_hours) || 0) * hourlyOverheadRate), currency)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Costo Total</span>
+                  <span className="font-bold text-slate-800 text-xs block">{formatCurrency(selectedProduct.base_cost, currency)}</span>
+                  {Number(selectedProduct.materials_cost) > 0 && (
+                    <span className="text-[11px] text-slate-500">
+                      Materiales: {formatCurrency(selectedProduct.materials_cost, currency)}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400 font-bold uppercase block">Precio Sugerido</span>
-                  <span className="font-bold text-amber-700 text-sm">{formatCurrency(selectedProduct.sale_price, currency)}</span>
+                  <span className="font-black text-amber-700 text-sm block">{formatCurrency(selectedProduct.sale_price, currency)}</span>
+                  {Number(selectedProduct.base_cost) > 0 && (
+                    <span className="text-[11px] font-semibold text-emerald-700">
+                      Ganancia: {formatCurrency((Number(selectedProduct.sale_price) || 0) - (Number(selectedProduct.base_cost) || 0), currency)}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -674,38 +871,210 @@ export default function Catalog({
                 ></textarea>
               </div>
 
-              {/* Horas y Costos */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-amber-50/50 p-4 rounded-xl border border-amber-200">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Horas Hombre Taller</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={formData.estimated_hours}
-                    onChange={(e) => setFormData({ ...formData, estimated_hours: e.target.value })}
-                    className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
-                  />
+              {/* ESTRUCTURA DE COSTOS, CARGA FABRIL Y SIMULADOR DE MARGEN */}
+              <div className="bg-slate-50 dark:bg-slate-800/60 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Calculator className="w-4 h-4 text-[#6d4023] dark:text-amber-400" />
+                    <h3 className="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider">
+                      Costos, Carga Fabril & Margen de Ganancia
+                    </h3>
+                  </div>
+                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100/80 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1">
+                    <Factory className="w-3 h-3" />
+                    Tasa Carga Fabril: <b>{formatCurrency(hourlyOverheadRate, currency)}/h</b>
+                  </span>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Costo Estimado Producción ({currency})</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.base_cost}
-                    onChange={(e) => setFormData({ ...formData, base_cost: e.target.value })}
-                    className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
-                  />
+
+                {/* Fila 1: Horas, Materiales (manual) y Carga Fabril (automática) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Horas Hombre Taller
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={formData.estimated_hours}
+                        onChange={(e) => handleCostFieldChange({ estimated_hours: e.target.value })}
+                        className="w-full text-sm font-black p-2.5 pr-9 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 focus:ring-2 focus:ring-amber-500"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">hs</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Costo Total de Materiales ({currency})
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">{currency}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        placeholder="0"
+                        value={formData.materials_cost}
+                        onChange={(e) => handleCostFieldChange({ materials_cost: e.target.value })}
+                        className="w-full text-sm font-black pl-8 pr-3 py-2.5 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 font-mono focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Carga Fabril del Mueble (Auto)
+                    </label>
+                    <div className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex flex-col justify-center min-h-[42px]">
+                      <span className="text-sm font-black font-mono text-[#3a4537] dark:text-emerald-300">
+                        {formatCurrency(editorOverheadCost, currency)}
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        {editorHours} hs × {formatCurrency(hourlyOverheadRate, currency)}/h
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Precio de Venta Sugerido ({currency})</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.sale_price}
-                    onChange={(e) => setFormData({ ...formData, sale_price: e.target.value })}
-                    className="w-full text-xs p-2 border border-amber-400 font-bold text-amber-900 rounded-lg bg-white"
-                  />
+
+                {/* Checkbox opcional para sumar Mano de Obra */}
+                <label className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer text-xs">
+                  <span className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.include_labor)}
+                      onChange={(e) => handleCostFieldChange({ include_labor: e.target.checked })}
+                      className="w-4 h-4 rounded accent-[#6d4023] cursor-pointer"
+                    />
+                    <span>Sumar también Mano de Obra de Taller ({editorHours} hs × {formatCurrency(hourlyWorkshopRate, currency)}/h)</span>
+                  </span>
+                  <span className={`font-mono font-bold ${formData.include_labor ? 'text-amber-700 dark:text-amber-300' : 'text-slate-400'}`}>
+                    {formData.include_labor ? `+ ${formatCurrency(editorPotentialLaborCost, currency)}` : formatCurrency(editorPotentialLaborCost, currency)}
+                  </span>
+                </label>
+
+                {hourlyOverheadRate === 0 && (
+                  <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Tu tasa horaria de Carga Fabril es {formatCurrency(0, currency)}/h. Cuando cargues tus gastos fijos o activos en <b>Carga Fabril</b>, este valor se calculará automáticamente.</span>
+                  </div>
+                )}
+
+                {/* Fila 2: Costo Total + Simulador de Margen + Precio de Venta Sugerido */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2 border-t border-slate-200 dark:border-slate-700">
+                  
+                  {/* Simulador interactivo de Margen (7 cols) */}
+                  <div className="lg:col-span-7 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                        <Percent className="w-3.5 h-3.5 text-[#6d4023] dark:text-amber-400" />
+                        Margen de Ganancia sobre Costo
+                      </label>
+                      <div className="flex items-center gap-1 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800">
+                        <input
+                          type="number"
+                          min="0"
+                          max="500"
+                          step="1"
+                          value={formData.markup_percent}
+                          onChange={(e) => handleCostFieldChange({ markup_percent: e.target.value })}
+                          className="w-16 text-sm font-black font-mono text-right bg-transparent text-amber-900 dark:text-amber-300 focus:outline-none"
+                        />
+                        <span className="text-xs font-black text-amber-700 dark:text-amber-400">%</span>
+                      </div>
+                    </div>
+
+                    <input
+                      type="range"
+                      min="0"
+                      max="200"
+                      step="1"
+                      value={Math.min(200, Math.max(0, Number(formData.markup_percent) || 0))}
+                      onChange={(e) => handleCostFieldChange({ markup_percent: Number(e.target.value) })}
+                      className="w-full accent-[#6d4023] cursor-pointer h-2 rounded-lg"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-semibold text-slate-400 uppercase">Atajos rápidos:</span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {[30, 40, 50, 60, 80, 100].map(pct => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => handleCostFieldChange({ markup_percent: pct })}
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                              Number(formData.markup_percent) === pct
+                                ? 'bg-[#6d4023] text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-amber-100'
+                            }`}
+                          >
+                            {pct}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Tarjeta Resumen Costo Total & Precio de Venta Sugerido (5 cols) */}
+                  <div className="lg:col-span-5 bg-gradient-to-br from-[#463a2c] via-[#3a4537] to-[#496566] text-white p-4 rounded-xl shadow-md space-y-2.5 flex flex-col justify-between">
+                    <div className="space-y-1 text-xs border-b border-white/15 pb-2.5">
+                      <div className="flex items-center justify-between text-[#dcdbd8]">
+                        <span>Materiales:</span>
+                        <span className="font-mono font-semibold">{formatCurrency(editorMaterialsCost, currency)}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[#dcdbd8]">
+                        <span>Carga Fabril ({editorHours} hs):</span>
+                        <span className="font-mono font-semibold">{formatCurrency(editorOverheadCost, currency)}</span>
+                      </div>
+                      {formData.include_labor && (
+                        <div className="flex items-center justify-between text-[#dcdbd8]">
+                          <span>Mano de Obra ({editorHours} hs):</span>
+                          <span className="font-mono font-semibold">{formatCurrency(editorLaborCost, currency)}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between pt-1 text-white font-bold">
+                        <span>Costo Total:</span>
+                        <span className="font-mono text-sm font-black">{formatCurrency(editorTotalCost, currency)}</span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-bold text-[#ede3da] uppercase tracking-wider">
+                          Precio de Venta Sugerido
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleRoundSalePrice}
+                          className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white cursor-pointer transition-colors"
+                          title="Redondear al múltiplo de $1.000 más cercano"
+                        >
+                          Redondear
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-[#c49e83]">{currency}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={formData.sale_price}
+                          onChange={(e) => handleManualSalePriceChange(e.target.value)}
+                          className="w-full pl-8 pr-3 py-2 text-lg font-black font-mono rounded-lg bg-white/10 border border-white/25 text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#c49e83]"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-emerald-200 pt-0.5">
+                        <span className="flex items-center gap-1">
+                          <TrendingUp className="w-3 h-3" /> Ganancia neta:
+                        </span>
+                        <span className="font-mono font-bold">
+                          +{formatCurrency(editorProfitAmount, currency)} ({editorMarginOnSale}% s/ venta)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
                 </div>
               </div>
 

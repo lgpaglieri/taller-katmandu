@@ -284,6 +284,20 @@ async function initDatabase() {
     await runQuery(`ALTER TABLE overhead_items ADD COLUMN purchase_usd_rate REAL DEFAULT 0`);
   } catch (e) {}
 
+  // Migraciones automáticas seguras para estructura de costos y margen en catálogo (products)
+  try {
+    await runQuery(`ALTER TABLE products ADD COLUMN materials_cost REAL DEFAULT 0`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE products ADD COLUMN overhead_cost REAL DEFAULT 0`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE products ADD COLUMN labor_cost REAL DEFAULT 0`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE products ADD COLUMN markup_percent REAL DEFAULT 45`);
+  } catch (e) {}
+
   await seedInitialData();
 }
 
