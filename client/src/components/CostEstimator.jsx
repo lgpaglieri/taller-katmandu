@@ -51,53 +51,30 @@ export default function CostEstimator({
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
   const [clientAddress, setClientAddress] = useState('');
-  const [projectTitle, setProjectTitle] = useState('Mueble Bajo Mesada + Alacena a Medida');
+  const [projectTitle, setProjectTitle] = useState('');
   const [validDays, setValidDays] = useState(15);
-  const [notes, setNotes] = useState('Incluye zócalos de aluminio y tiradores perfil Gola. No incluye bacha ni grifería.');
+  const [notes, setNotes] = useState('');
 
   // Configuración de Cotización
   const [markupPercent, setMarkupPercent] = useState(defaultMarkup);
   const [discountAmount, setDiscountAmount] = useState(0);
 
-  // Ítems de Materiales: Placas
-  const [sheetItems, setSheetItems] = useState([
-    {
-      material_id: materials.find(m => m.category === 'placas')?.id || '',
-      name: 'Melamina Roble Dakar 18mm (2750 x 1830)',
-      unit_cost: 48500,
-      quantity_sheets: 2,
-      waste_percent: defaultWastePercent
-    },
-    {
-      material_id: materials.find(m => m.name.includes('Blanco'))?.id || '',
-      name: 'Melamina Blanco Mate 18mm para Interiores',
-      unit_cost: 36200,
-      quantity_sheets: 1.5,
-      waste_percent: defaultWastePercent
-    }
-  ]);
+  // Ítems de Materiales: Placas (arranca limpio, sin ejemplos)
+  const [sheetItems, setSheetItems] = useState([]);
 
-  // Tapacantos
-  const [edgeItems, setEdgeItems] = useState([
-    { name: 'Tapacanto PVC 2mm (Frentes vistos)', meters: 18, cost_per_meter: 750 },
-    { name: 'Tapacanto PVC 0.45mm (Interiores)', meters: 35, cost_per_meter: 190 }
-  ]);
+  // Tapacantos (arranca limpio, sin ejemplos)
+  const [edgeItems, setEdgeItems] = useState([]);
 
-  // Herrajes
-  const [hardwareItems, setHardwareItems] = useState([
-    { name: 'Correderas Telescópicas Cierre Suave 45cm', qty: 3, unit_cost: 8200 },
-    { name: 'Bisagras Cazoleta 35mm Cierre Suave', qty: 6, unit_cost: 2800 },
-    { name: 'Patas Regulables Plásticas 10cm', qty: 8, unit_cost: 950 },
-    { name: 'Tiradores Perfil Gola Negro (mts)', qty: 3, unit_cost: 6500 }
-  ]);
+  // Herrajes (arranca limpio, sin ejemplos)
+  const [hardwareItems, setHardwareItems] = useState([]);
 
   // Horas Hombre y Carga Fabril
-  const hourlyOverheadRate = Number(settings?.hourly_overhead_rate) || 5200;
-  const [workshopHours, setWorkshopHours] = useState(16);
-  const [installHours, setInstallHours] = useState(5);
+  const hourlyOverheadRate = Number(settings?.hourly_overhead_rate) || 0;
+  const [workshopHours, setWorkshopHours] = useState(0);
+  const [installHours, setInstallHours] = useState(0);
   const [hourlyWorkshopRate, setHourlyWorkshopRate] = useState(defaultHourlyWorkshop);
   const [hourlyInstallRate, setHourlyInstallRate] = useState(defaultHourlyInstall);
-  const [overheadEstimate, setOverheadEstimate] = useState(() => Math.round(16 * (Number(settings?.hourly_overhead_rate) || 5200)));
+  const [overheadEstimate, setOverheadEstimate] = useState(0);
 
   // Sincronizar tarifas horarias cuando se actualizan en Configuración
   useEffect(() => {
@@ -186,7 +163,7 @@ export default function CostEstimator({
   const handleAddSheet = () => {
     setSheetItems([
       ...sheetItems,
-      { material_id: '', name: 'Nueva Placa Melamina 18mm', unit_cost: 45000, quantity_sheets: 1, waste_percent: defaultWastePercent }
+      { material_id: '', name: '', unit_cost: 0, quantity_sheets: 1, waste_percent: defaultWastePercent }
     ]);
   };
 
@@ -194,7 +171,7 @@ export default function CostEstimator({
   const handleAddHardware = () => {
     setHardwareItems([
       ...hardwareItems,
-      { name: 'Nuevo Herraje / Accesorio', qty: 1, unit_cost: 3000 }
+      { name: '', qty: 1, unit_cost: 0 }
     ]);
   };
 
@@ -381,9 +358,9 @@ export default function CostEstimator({
     setDiscountAmount(Number(quote.discount_amount) || 0);
 
     const details = quote.details || {};
-    if (details.sheetItems && details.sheetItems.length > 0) setSheetItems(details.sheetItems);
-    if (details.edgeItems && details.edgeItems.length > 0) setEdgeItems(details.edgeItems);
-    if (details.hardwareItems && details.hardwareItems.length > 0) setHardwareItems(details.hardwareItems);
+    setSheetItems(Array.isArray(details.sheetItems) ? details.sheetItems : []);
+    setEdgeItems(Array.isArray(details.edgeItems) ? details.edgeItems : []);
+    setHardwareItems(Array.isArray(details.hardwareItems) ? details.hardwareItems : []);
     if (details.workshopHours !== undefined) setWorkshopHours(details.workshopHours);
     if (details.installHours !== undefined) setInstallHours(details.installHours);
     if (details.hourlyWorkshopRate !== undefined) setHourlyWorkshopRate(details.hourlyWorkshopRate);
@@ -673,7 +650,11 @@ export default function CostEstimator({
                 </div>
 
                 <div className="space-y-2">
-                  {sheetItems.map((sheet, idx) => (
+                  {sheetItems.length === 0 ? (
+                    <div className="text-center py-5 bg-slate-50 rounded-lg border border-dashed border-slate-300 text-xs text-slate-500">
+                      No hay placas agregadas. Hacé clic en <b>+ Agregar Placa</b> para cargar los materiales de este presupuesto.
+                    </div>
+                  ) : sheetItems.map((sheet, idx) => (
                     <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs">
                       <div className="flex-1 min-w-[200px]">
                         <input
@@ -752,7 +733,11 @@ export default function CostEstimator({
                 </div>
 
                 <div className="space-y-2">
-                  {hardwareItems.map((hw, idx) => (
+                  {hardwareItems.length === 0 ? (
+                    <div className="text-center py-5 bg-slate-50 rounded-lg border border-dashed border-slate-300 text-xs text-slate-500">
+                      No hay herrajes ni tapacantos cargados. Hacé clic en <b>+ Agregar Herraje</b> para sumarlos.
+                    </div>
+                  ) : hardwareItems.map((hw, idx) => (
                     <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2 bg-slate-50 rounded-lg border border-slate-200 text-xs">
                       <div className="flex-1 min-w-[200px]">
                         <input
@@ -763,6 +748,7 @@ export default function CostEstimator({
                             copy[idx].name = e.target.value;
                             setHardwareItems(copy);
                           }}
+                          placeholder="Ej: Bisagras, correderas, tapacanto..."
                           className="w-full p-1 border border-slate-200 rounded text-xs font-medium bg-white"
                         />
                       </div>
