@@ -1,0 +1,384 @@
+/* ============================================================================
+   TALLER KATMANDÚ (KMND) — CSS PERSONALIZADO PARA TIENDANUBE (PLAN ESTÁNDAR)
+   ============================================================================
+   Dónde pegarlo:
+     Administrador Tiendanube > Mi Tiendanube > Diseño > Personalizar tu diseño
+     > Edición avanzada de CSS
+
+   Plantilla recomendada: AMAZONAS (también compatible con clases base de
+   Toluca, Patagonia y otros diseños modernos de Tiendanube).
+
+   Paleta oficial KMND (extraída de taller-katmandu):
+     - Verde Pino (sello/logo):   #3a4537
+     - Tierra Oscura (títulos):   #463a2c
+     - Cedro / Madera (CTA):      #6d4023  | Hover: #8c4416
+     - Pizarra Montaña (acentos): #496566
+     - Papel Artesanal (fondo):   #f5f2ec  | Superficie suave: #ece8e0
+     - Gris Piedra (bordes):      #d4cfc5  | Detalle: #bcbcba
+     - Texto Principal:           #1b1712  | Secundario: #544e46
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. VARIABLES Y BASE TIPOGRAFÍA / SUPERFICIE
+   ---------------------------------------------------------------------------- */
+:root {
+  --kmnd-pine: #3a4537;
+  --kmnd-pine-dark: #283326;
+  --kmnd-bark: #463a2c;
+  --kmnd-cedar: #6d4023;
+  --kmnd-cedar-hover: #8c4416;
+  --kmnd-teal: #496566;
+  --kmnd-paper: #f5f2ec;
+  --kmnd-surface: #ece8e0;
+  --kmnd-stone: #bcbcba;
+  --kmnd-border: #d8d3c9;
+  --kmnd-ink: #1b1712;
+  --kmnd-muted: #544e46;
+  --kmnd-white: #ffffff;
+}
+
+body {
+  background-color: var(--kmnd-paper);
+  color: var(--kmnd-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Títulos con carácter artesanal y buena lectura */
+h1, h2, h3, .h1, .h2, .h3,
+.section-title,
+.js-product-name {
+  color: var(--kmnd-bark);
+  letter-spacing: -0.015em;
+}
+
+/* ----------------------------------------------------------------------------
+   2. BARRA DE ANUNCIOS SUPERIOR (TOPBAR)
+   ---------------------------------------------------------------------------- */
+.section-topbar,
+.section-advertising {
+  background-color: var(--kmnd-pine) !important;
+  color: #f5f2ec !important;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.section-topbar a,
+.section-advertising a {
+  color: #f3e4d6 !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ----------------------------------------------------------------------------
+   3. ENCABEZADO, LOGO, BUSCADOR Y NAVEGACIÓN
+   ---------------------------------------------------------------------------- */
+.head-main,
+header.js-head-main {
+  background-color: var(--kmnd-paper) !important;
+  border-bottom: 1px solid var(--kmnd-border);
+}
+
+/* Tamaño equilibrado para el sello KMND */
+.logo-img {
+  max-height: 68px;
+  width: auto;
+  transition: transform 0.2s ease;
+}
+
+.logo-img:hover {
+  transform: scale(1.02);
+}
+
+@media (max-width: 767px) {
+  .logo-img {
+    max-height: 48px;
+  }
+}
+
+/* Barra de navegación desktop */
+.nav-desktop {
+  background-color: var(--kmnd-paper) !important;
+  border-top: 1px solid rgba(70, 58, 44, 0.1);
+}
+
+.nav-desktop .nav-list-link,
+.nav-desktop a {
+  color: var(--kmnd-bark) !important;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  transition: color 0.18s ease;
+}
+
+.nav-desktop .nav-list-link:hover,
+.nav-desktop a:hover {
+  color: var(--kmnd-cedar) !important;
+}
+
+/* Buscador */
+.js-search-input.form-control.search-input,
+.search-input {
+  background-color: var(--kmnd-white) !important;
+  border: 1px solid var(--kmnd-border) !important;
+  border-radius: 6px !important;
+  color: var(--kmnd-ink) !important;
+}
+
+.js-search-input.form-control.search-input:focus,
+.search-input:focus {
+  border-color: var(--kmnd-cedar) !important;
+  box-shadow: 0 0 0 2px rgba(109, 64, 35, 0.14) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   4. BOTONES PRINCIPALES Y SECUNDARIOS (CTA)
+   ---------------------------------------------------------------------------- */
+.btn-primary,
+.btn-primary:visited,
+input.js-addtocart.btn-primary {
+  background-color: var(--kmnd-cedar) !important;
+  border-color: var(--kmnd-cedar) !important;
+  color: #ffffff !important;
+  border-radius: 6px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 13px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  box-shadow: 0 2px 6px rgba(70, 58, 44, 0.18);
+  transition: background-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+}
+
+.btn-primary:hover,
+.btn-primary:focus,
+input.js-addtocart.btn-primary:hover {
+  background-color: var(--kmnd-cedar-hover) !important;
+  border-color: var(--kmnd-cedar-hover) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgba(70, 58, 44, 0.25);
+}
+
+.btn-primary:active {
+  transform: translateY(1px);
+}
+
+.btn-secondary,
+.btn-default {
+  background-color: transparent !important;
+  border: 1.5px solid var(--kmnd-pine) !important;
+  color: var(--kmnd-pine) !important;
+  border-radius: 6px !important;
+  font-weight: 600 !important;
+  transition: all 0.2s ease;
+}
+
+.btn-secondary:hover,
+.btn-default:hover {
+  background-color: var(--kmnd-pine) !important;
+  color: #f5f2ec !important;
+}
+
+/* ----------------------------------------------------------------------------
+   5. BANNER INFORMATIVO (ENVÍOS, SEÑA/CUOTAS, A MEDIDA)
+   ---------------------------------------------------------------------------- */
+.section-informative-banners {
+  background-color: var(--kmnd-surface) !important;
+  color: var(--kmnd-bark) !important;
+  border-top: 1px solid var(--kmnd-border);
+  border-bottom: 1px solid var(--kmnd-border);
+}
+
+.section-informative-banners .svg-icon-text {
+  fill: var(--kmnd-cedar) !important;
+}
+
+.section-informative-banners h3,
+.section-informative-banners .service-item-title {
+  color: var(--kmnd-bark) !important;
+  font-weight: 700;
+}
+
+/* ----------------------------------------------------------------------------
+   6. TARJETAS DE PRODUCTO Y ETIQUETAS (BADGES)
+   ---------------------------------------------------------------------------- */
+.item-product,
+.js-item-product .item {
+  background-color: var(--kmnd-white);
+  border: 1px solid rgba(70, 58, 44, 0.12);
+  border-radius: 8px;
+  overflow: hidden;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.item-product:hover,
+.js-item-product .item:hover {
+  transform: translateY(-3px);
+  border-color: rgba(109, 64, 35, 0.35);
+  box-shadow: 0 10px 24px rgba(27, 23, 18, 0.08);
+}
+
+.item-name,
+.item-link {
+  color: var(--kmnd-bark) !important;
+  font-weight: 600;
+}
+
+.item-price {
+  color: var(--kmnd-ink) !important;
+  font-weight: 700;
+}
+
+/* Cuotas destacadas en tono Pizarra Montaña */
+.js-max-installments,
+.item-installments {
+  color: var(--kmnd-teal) !important;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Etiqueta de descuento / promoción */
+.label.label-accent {
+  background-color: var(--kmnd-cedar) !important;
+  color: #ffffff !important;
+  border-radius: 4px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 4px 8px;
+}
+
+/* Etiqueta de sin stock / a pedido */
+.label.label-default,
+.js-stock-label.label.label-default {
+  background-color: var(--kmnd-bark) !important;
+  color: #f5f2ec !important;
+  border-radius: 4px;
+  letter-spacing: 0.04em;
+}
+
+/* ----------------------------------------------------------------------------
+   7. DETALLE DE PRODUCTO (VARIANTES, DESCRIPCIÓN Y FICHA TÉCNICA)
+   ---------------------------------------------------------------------------- */
+.btn-variant.selected,
+.btn-variant.active {
+  border-color: var(--kmnd-cedar) !important;
+  background-color: #fbf6f1 !important;
+  color: var(--kmnd-cedar) !important;
+  font-weight: 700;
+}
+
+.product-description,
+.user-content {
+  color: var(--kmnd-muted);
+  line-height: 1.65;
+}
+
+.product-description h3,
+.product-description h4,
+.user-content h3,
+.user-content h4 {
+  color: var(--kmnd-bark);
+  border-bottom: 1px solid var(--kmnd-border);
+  padding-bottom: 6px;
+  margin-top: 20px;
+}
+
+/* ----------------------------------------------------------------------------
+   8. BANNERS DE CATEGORÍAS Y MÓDULOS EDITORIALES (MUEBLES A MEDIDA)
+   ---------------------------------------------------------------------------- */
+.textbanner,
+.section-banners-home .textbanner {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.textbanner-text {
+  background: linear-gradient(to top, rgba(27, 23, 18, 0.72), rgba(27, 23, 18, 0.08));
+}
+
+.textbanner-title {
+  color: #ffffff !important;
+  letter-spacing: 0.02em;
+}
+
+/* ----------------------------------------------------------------------------
+   9. PIE DE PÁGINA (FOOTER) — ESTÉTICA VERDE PINO / TIERRA OSCURA
+   ---------------------------------------------------------------------------- */
+footer,
+.js-footer {
+  background-color: var(--kmnd-pine) !important;
+  color: #e9e7e3 !important;
+  border-top: 3px solid var(--kmnd-cedar);
+}
+
+footer h3,
+footer h4,
+footer .footer-menu-title,
+footer .h4 {
+  color: #ffffff !important;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  font-size: 13px;
+}
+
+footer a,
+footer .contact-link,
+footer .footer-menu-link {
+  color: #d8d3c9 !important;
+  transition: color 0.18s ease;
+}
+
+footer a:hover,
+footer .contact-link:hover,
+footer .footer-menu-link:hover {
+  color: #f3e4d6 !important;
+}
+
+footer .svg-icon-text {
+  fill: #e0ae7f !important;
+}
+
+/* Newsletter dentro del footer */
+footer input[type="email"],
+footer input[type="text"] {
+  background-color: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
+  color: #ffffff !important;
+  border-radius: 6px !important;
+}
+
+footer input::placeholder {
+  color: rgba(245, 242, 236, 0.7) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   10. BOTÓN FLOTANTE DE WHATSAPP (PRESUPUESTOS A MEDIDA)
+   ---------------------------------------------------------------------------- */
+.btn-whatsapp {
+  background-color: var(--kmnd-pine) !important;
+  border: 2px solid #f5f2ec !important;
+  box-shadow: 0 6px 18px rgba(27, 23, 18, 0.28) !important;
+  transition: transform 0.2s ease, background-color 0.2s ease !important;
+}
+
+.btn-whatsapp:hover {
+  background-color: var(--kmnd-cedar) !important;
+  transform: scale(1.06) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   11. AJUSTES RESPONSIVE PARA MÓVILES
+   ---------------------------------------------------------------------------- */
+@media (max-width: 767px) {
+  .item-product,
+  .js-item-product .item {
+    border-radius: 6px;
+  }
+
+  .btn-primary,
+  input.js-addtocart.btn-primary {
+    font-size: 12.5px;
+    padding-top: 11px;
+    padding-bottom: 11px;
+  }
+}
