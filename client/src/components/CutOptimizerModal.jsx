@@ -354,10 +354,25 @@ export default function CutOptimizerModal({
     return { x: Math.round(x), y: Math.round(y), guideX, guideY };
   };
 
-  // Inicio de arrastre de una pieza (mouse o touch)
+  const lastTouchTapRef = useRef({ pieceId: null, time: 0 });
+
+  // Inicio de arrastre de una pieza (mouse o touch) + doble toque en pantallas táctiles para girar 90°
   const handlePiecePointerDown = (e, piece) => {
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
+
+    if (e.pointerType === 'touch') {
+      const now = Date.now();
+      if (lastTouchTapRef.current.pieceId === piece.id && now - lastTouchTapRef.current.time < 320) {
+        lastTouchTapRef.current = { pieceId: null, time: 0 };
+        setSelectedPieceId(piece.id);
+        setDragState(null);
+        handleRotateSelectedPiece(piece);
+        return;
+      }
+      lastTouchTapRef.current = { pieceId: piece.id, time: now };
+    }
+
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId);
     } catch {}
@@ -371,6 +386,14 @@ export default function CutOptimizerModal({
       guideX: null,
       guideY: null
     });
+  };
+
+  // Doble clic con mouse para girar 90° en el lugar
+  const handlePieceDoubleClick = (e, piece) => {
+    e.stopPropagation();
+    setDragState(null);
+    setSelectedPieceId(piece.id);
+    handleRotateSelectedPiece(piece);
   };
 
   // Movimiento continuo en el SVG
@@ -1213,6 +1236,7 @@ export default function CutOptimizerModal({
                         <g
                           key={p.id}
                           onPointerDown={(e) => handlePiecePointerDown(e, p)}
+                          onDoubleClick={(e) => handlePieceDoubleClick(e, p)}
                           style={{
                             cursor: isDragging ? 'grabbing' : 'grab',
                             touchAction: 'none'
@@ -1435,7 +1459,7 @@ export default function CutOptimizerModal({
                 <div className="bg-slate-100 dark:bg-slate-800/80 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 no-print">
                   <span className="flex items-center gap-1.5 font-semibold">
                     <Move className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    Arrastrá cualquier pieza en el croquis 2D para acomodarla libremente (clic para girar 90° o ajustar X/Y).
+                    Arrastrá cualquier pieza en el croquis 2D para acomodarla · <b>Doble clic</b> para girar 90° (clic simple para ajustar X/Y).
                   </span>
                   <span className="text-[10px] text-slate-400 hidden sm:inline">
                     Teclado: Flechas (10mm) · Shift+Flechas (1mm) · R (Girar)
