@@ -187,7 +187,7 @@ export default function Catalog({
     if (p.markup_percent !== undefined && p.markup_percent !== null && Number(p.markup_percent) >= 0 && hasSavedMaterials) {
       markup = Number(p.markup_percent);
     } else if (totalCost > 0 && Number(p.sale_price) > 0) {
-      markup = Math.max(0, Math.round(((Number(p.sale_price) - totalCost) / totalCost) * 1000) / 10);
+      markup = Math.max(0, Math.round(((Number(p.sale_price) - totalCost) / totalCost) * 10000) / 100);
     }
 
     const overheadChanged = hasSavedMaterials && savedOverhead !== (Number(p.overhead_cost) || 0);
@@ -233,7 +233,7 @@ export default function Catalog({
     });
   };
 
-  // Si el usuario escribe un precio de venta manualmente, recalcular el margen equivalente
+  // Si el usuario escribe un precio de venta manualmente, recalcular el margen equivalente (con 2 decimales)
   const handleManualSalePriceChange = (val) => {
     setFormData(prev => {
       const snap = computeCostSnapshot(
@@ -244,7 +244,7 @@ export default function Catalog({
       );
       const priceNum = Math.max(0, Number(val) || 0);
       const newMarkup = snap.totalCost > 0
-        ? Math.max(0, Math.round(((priceNum - snap.totalCost) / snap.totalCost) * 1000) / 10)
+        ? Math.max(0, Math.round(((priceNum - snap.totalCost) / snap.totalCost) * 10000) / 100)
         : prev.markup_percent;
       return {
         ...prev,
@@ -255,11 +255,11 @@ export default function Catalog({
     });
   };
 
-  // Redondear precio de venta sugerido al múltiplo de $1.000 más cercano
-  const handleRoundSalePrice = () => {
+  // Redondear precio de venta sugerido al múltiplo elegido ($1.000, $5.000, etc.)
+  const handleRoundSalePrice = (step = 1000) => {
     const current = Number(formData.sale_price) || 0;
     if (current <= 0) return;
-    const rounded = Math.round(current / 1000) * 1000;
+    const rounded = Math.round(current / step) * step;
     handleManualSalePriceChange(rounded);
   };
 
@@ -975,11 +975,10 @@ export default function Catalog({
                         <input
                           type="number"
                           min="0"
-                          max="500"
-                          step="1"
+                          step="any"
                           value={formData.markup_percent}
                           onChange={(e) => handleCostFieldChange({ markup_percent: e.target.value })}
-                          className="w-16 text-sm font-black font-mono text-right bg-transparent text-amber-900 dark:text-amber-300 focus:outline-none"
+                          className="w-20 text-sm font-black font-mono text-right bg-transparent text-amber-900 dark:text-amber-300 focus:outline-none"
                         />
                         <span className="text-xs font-black text-amber-700 dark:text-amber-400">%</span>
                       </div>
@@ -989,9 +988,9 @@ export default function Catalog({
                       type="range"
                       min="0"
                       max="200"
-                      step="1"
+                      step="0.01"
                       value={Math.min(200, Math.max(0, Number(formData.markup_percent) || 0))}
-                      onChange={(e) => handleCostFieldChange({ markup_percent: Number(e.target.value) })}
+                      onChange={(e) => handleCostFieldChange({ markup_percent: Math.round(Number(e.target.value) * 10) / 10 })}
                       className="w-full accent-[#6d4023] cursor-pointer h-2 rounded-lg"
                     />
 
@@ -1044,14 +1043,24 @@ export default function Catalog({
                         <label className="text-[11px] font-bold text-[#ede3da] uppercase tracking-wider">
                           Precio de Venta Sugerido
                         </label>
-                        <button
-                          type="button"
-                          onClick={handleRoundSalePrice}
-                          className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white cursor-pointer transition-colors"
-                          title="Redondear al múltiplo de $1.000 más cercano"
-                        >
-                          Redondear
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleRoundSalePrice(1000)}
+                            className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white cursor-pointer transition-colors"
+                            title="Redondear al múltiplo de $1.000 más cercano"
+                          >
+                            Red. {currency}1k
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRoundSalePrice(5000)}
+                            className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white cursor-pointer transition-colors"
+                            title="Redondear al múltiplo de $5.000 más cercano"
+                          >
+                            {currency}5k
+                          </button>
+                        </div>
                       </div>
                       <div className="relative">
                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-[#c49e83]">{currency}</span>
