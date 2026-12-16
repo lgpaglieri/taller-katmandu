@@ -1040,99 +1040,16 @@ export default function CutOptimizerModal({
                 </div>
               </div>
 
-              {/* Barra interactiva de ayuda o controles de la pieza seleccionada */}
-              {selectedPiece ? (
-                <div className="bg-slate-800 text-white px-3 py-2.5 rounded-xl border border-amber-500/40 flex flex-wrap items-center justify-between gap-2.5 text-xs no-print">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/60"
-                      style={{ backgroundColor: PIECE_COLORS[selectedPiece.originalIndex % PIECE_COLORS.length] }}
-                    ></span>
-                    <div className="truncate">
-                      <span className="font-black text-amber-300">{selectedPiece.name}</span>
-                      <span className="text-slate-300 ml-2 font-mono text-[11px]">
-                        {selectedPiece.placedWidth} × {selectedPiece.placedHeight} mm {selectedPiece.isRotated ? '(Rotada 90°)' : ''}
-                      </span>
-                    </div>
+              <div className="relative">
+                {/* Aviso flotante de superposición (overlay absoluto: nunca desplaza el croquis 2D) */}
+                {overlappingPieceIds.size > 0 && (
+                  <div className="absolute top-3 right-3 z-10 pointer-events-none bg-rose-600/95 text-white px-3 py-1.5 rounded-lg shadow-lg border border-rose-300/60 text-xs font-bold flex items-center gap-1.5 no-print">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{overlappingPieceIds.size} pieza(s) superpuestas</span>
                   </div>
+                )}
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded-lg border border-slate-700">
-                      <span className="text-[10px] font-bold text-slate-400">X:</span>
-                      <input
-                        type="number"
-                        value={Math.round(selectedPiece.x)}
-                        onChange={(e) => updatePieceManualPosition(selectedPiece, e.target.value, selectedPiece.y)}
-                        className="w-16 bg-transparent text-white font-mono font-bold text-xs text-right focus:outline-none"
-                      />
-                      <span className="text-[10px] text-slate-500">mm</span>
-                    </div>
-                    <div className="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded-lg border border-slate-700">
-                      <span className="text-[10px] font-bold text-slate-400">Y:</span>
-                      <input
-                        type="number"
-                        value={Math.round(selectedPiece.y)}
-                        onChange={(e) => updatePieceManualPosition(selectedPiece, selectedPiece.x, e.target.value)}
-                        className="w-16 bg-transparent text-white font-mono font-bold text-xs text-right focus:outline-none"
-                      />
-                      <span className="text-[10px] text-slate-500">mm</span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRotateSelectedPiece(selectedPiece)}
-                      className="bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
-                      title="Girar esta pieza 90° en el croquis (tecla R)"
-                    >
-                      <RotateCw className="w-3.5 h-3.5" />
-                      <span>Girar 90°</span>
-                    </button>
-
-                    {sameMaterialSheets.length > 1 && (
-                      <select
-                        value={currentSheet.index}
-                        onChange={(e) => handleMovePieceToSheet(selectedPiece, e.target.value)}
-                        className="bg-slate-900 text-slate-200 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold cursor-pointer"
-                        title="Mover esta pieza a otra placa del mismo material"
-                      >
-                        {sameMaterialSheets.map(s => (
-                          <option key={s.index} value={s.index}>
-                            Placa {s.index}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPieceId(null)}
-                      className="text-slate-400 hover:text-white px-1.5 py-1 cursor-pointer font-bold"
-                      title="Deseleccionar pieza (Esc)"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-slate-100 dark:bg-slate-800/80 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 no-print">
-                  <span className="flex items-center gap-1.5 font-semibold">
-                    <Move className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    Arrastrá cualquier pieza en el croquis 2D para acomodarla libremente (clic para girar 90° o ajustar X/Y).
-                  </span>
-                  <span className="text-[10px] text-slate-400 hidden sm:inline">
-                    Teclado: Flechas (10mm) · Shift+Flechas (1mm) · R (Girar)
-                  </span>
-                </div>
-              )}
-
-              {overlappingPieceIds.size > 0 && (
-                <div className="bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2 no-print">
-                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>Hay {overlappingPieceIds.size} pieza(s) superpuestas (marcadas en rojo). Separalas en el croquis antes de cortar o imprimir.</span>
-                </div>
-              )}
-
-              <div className="w-full bg-slate-900 rounded-xl p-2.5 sm:p-4 border border-slate-700 shadow-inner overflow-x-auto block sm:flex sm:justify-center">
+                <div className="w-full bg-slate-900 rounded-xl p-2.5 sm:p-4 border border-slate-700 shadow-inner overflow-x-auto block sm:flex sm:justify-center">
                 <svg
                   ref={svgRef}
                   viewBox={`0 0 ${numericSheetW} ${numericSheetH}`}
@@ -1354,7 +1271,93 @@ export default function CutOptimizerModal({
                     />
                   )}
                 </svg>
+                </div>
               </div>
+
+              {/* Barra interactiva de controles de la pieza seleccionada (debajo del 2D para no desplazar el croquis) */}
+              {selectedPiece ? (
+                <div className="bg-slate-800 text-white px-3 py-2.5 rounded-xl border border-amber-500/40 flex flex-wrap items-center justify-between gap-2.5 text-xs no-print">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/60"
+                      style={{ backgroundColor: PIECE_COLORS[selectedPiece.originalIndex % PIECE_COLORS.length] }}
+                    ></span>
+                    <div className="truncate">
+                      <span className="font-black text-amber-300">{selectedPiece.name}</span>
+                      <span className="text-slate-300 ml-2 font-mono text-[11px]">
+                        {selectedPiece.placedWidth} × {selectedPiece.placedHeight} mm {selectedPiece.isRotated ? '(Rotada 90°)' : ''}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded-lg border border-slate-700">
+                      <span className="text-[10px] font-bold text-slate-400">X:</span>
+                      <input
+                        type="number"
+                        value={Math.round(selectedPiece.x)}
+                        onChange={(e) => updatePieceManualPosition(selectedPiece, e.target.value, selectedPiece.y)}
+                        className="w-16 bg-transparent text-white font-mono font-bold text-xs text-right focus:outline-none"
+                      />
+                      <span className="text-[10px] text-slate-500">mm</span>
+                    </div>
+                    <div className="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded-lg border border-slate-700">
+                      <span className="text-[10px] font-bold text-slate-400">Y:</span>
+                      <input
+                        type="number"
+                        value={Math.round(selectedPiece.y)}
+                        onChange={(e) => updatePieceManualPosition(selectedPiece, selectedPiece.x, e.target.value)}
+                        className="w-16 bg-transparent text-white font-mono font-bold text-xs text-right focus:outline-none"
+                      />
+                      <span className="text-[10px] text-slate-500">mm</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRotateSelectedPiece(selectedPiece)}
+                      className="bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                      title="Girar esta pieza 90° en el croquis (tecla R)"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      <span>Girar 90°</span>
+                    </button>
+
+                    {sameMaterialSheets.length > 1 && (
+                      <select
+                        value={currentSheet.index}
+                        onChange={(e) => handleMovePieceToSheet(selectedPiece, e.target.value)}
+                        className="bg-slate-900 text-slate-200 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold cursor-pointer"
+                        title="Mover esta pieza a otra placa del mismo material"
+                      >
+                        {sameMaterialSheets.map(s => (
+                          <option key={s.index} value={s.index}>
+                            Placa {s.index}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPieceId(null)}
+                      className="text-slate-400 hover:text-white px-1.5 py-1 cursor-pointer font-bold"
+                      title="Deseleccionar pieza (Esc)"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-slate-100 dark:bg-slate-800/80 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 no-print">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <Move className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    Arrastrá cualquier pieza en el croquis 2D para acomodarla libremente (clic para girar 90° o ajustar X/Y).
+                  </span>
+                  <span className="text-[10px] text-slate-400 hidden sm:inline">
+                    Teclado: Flechas (10mm) · Shift+Flechas (1mm) · R (Girar)
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
