@@ -209,12 +209,56 @@ export default function CostEstimator({
     setSheetItems(copy);
   };
 
-  // Agregar herraje
+  // Herrajes, tapacantos e insumos configurados en el Maestro de Materiales
+  const hardwareOnlyMaterials = (materials || []).filter(m => m.category === 'herrajes');
+  const edgebandMaterials = (materials || []).filter(m => m.category === 'tapacantos');
+  const otherInsumosMaterials = (materials || []).filter(m => ['acabados', 'consumibles', 'otros'].includes(m.category));
+  const primaryHardwareCatalog = [...hardwareOnlyMaterials, ...edgebandMaterials, ...otherInsumosMaterials];
+  const fallbackMaterialsForHardware = (materials || []).filter(
+    m => !primaryHardwareCatalog.some(hm => hm.id === m.id)
+  );
+
+  // Agregar herraje / insumo (manual o desde Maestro de Materiales)
   const handleAddHardware = () => {
     setHardwareItems([
       ...hardwareItems,
-      { name: '', qty: 1, unit_cost: 0 }
+      { material_id: '', name: '', unit: 'un.', qty: 1, unit_cost: 0 }
     ]);
+  };
+
+  const handleAddHardwareFromCatalog = (matId) => {
+    if (!matId) return;
+    const mat = (materials || []).find(m => String(m.id) === String(matId));
+    if (!mat) return;
+    setHardwareItems(prev => [
+      ...prev,
+      {
+        material_id: String(mat.id),
+        name: mat.name,
+        unit: mat.unit || 'un.',
+        qty: 1,
+        unit_cost: Number(mat.unit_cost) || 0
+      }
+    ]);
+  };
+
+  const handleSelectHardwareMaterial = (idx, matId) => {
+    const copy = [...hardwareItems];
+    if (!matId || matId === 'custom') {
+      copy[idx] = { ...copy[idx], material_id: '' };
+    } else {
+      const mat = (materials || []).find(m => String(m.id) === String(matId));
+      if (mat) {
+        copy[idx] = {
+          ...copy[idx],
+          material_id: String(mat.id),
+          name: mat.name,
+          unit: mat.unit || 'un.',
+          unit_cost: Number(mat.unit_cost) || 0
+        };
+      }
+    }
+    setHardwareItems(copy);
   };
 
   // Guardar presupuesto actual en base de datos (con estado especificado)
@@ -824,73 +868,183 @@ export default function CostEstimator({
 
               {/* 3. Herrajes y Tapacantos */}
               <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                     <Hammer className="w-4 h-4 text-amber-600" />
                     3. Herrajes, Tapacantos & Correderas (Total: {formatCurrency(totalHardwareCost + totalEdgesCost, currency)})
                   </h2>
-                  <button
-                    type="button"
-                    onClick={handleAddHardware}
-                    className="text-xs text-amber-700 hover:text-amber-800 font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Agregar Herraje
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(materials || []).length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => handleAddHardwareFromCatalog(e.target.value)}
+                        className="text-xs border border-amber-300 bg-amber-50/70 text-amber-900 font-bold rounded-lg px-2.5 py-1.5 cursor-pointer focus:ring-2 focus:ring-amber-500 max-w-[250px]"
+                      >
+                        <option value="">+ Elegir insumo del Maestro...</option>
+                        {hardwareOnlyMaterials.length > 0 && (
+                          <optgroup label="Herrajes y Correderas">
+                            {hardwareOnlyMaterials.map(m => (
+                              <option key={m.id} value={m.id}>
+                                {m.name} ({formatCurrency(m.unit_cost, currency)}/{m.unit})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {edgebandMaterials.length > 0 && (
+                          <optgroup label="Tapacantos">
+                            {edgebandMaterials.map(m => (
+                              <option key={m.id} value={m.id}>
+                                {m.name} ({formatCurrency(m.unit_cost, currency)}/{m.unit})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {otherInsumosMaterials.length > 0 && (
+                          <optgroup label="Acabados, Consumibles y Otros">
+                            {otherInsumosMaterials.map(m => (
+                              <option key={m.id} value={m.id}>
+                                {m.name} ({formatCurrency(m.unit_cost, currency)}/{m.unit})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {fallbackMaterialsForHardware.length > 0 && (
+                          <optgroup label="Placas y Maderas">
+                            {fallbackMaterialsForHardware.map(m => (
+                              <option key={m.id} value={m.id}>
+                                {m.name} ({formatCurrency(m.unit_cost, currency)}/{m.unit})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddHardware}
+                      className="text-xs bg-amber-600 hover:bg-amber-500 text-white font-bold px-2.5 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Ítem Manual
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
                   {hardwareItems.length === 0 ? (
-                    <div className="text-center py-5 bg-slate-50 rounded-lg border border-dashed border-slate-300 text-xs text-slate-500">
-                      No hay herrajes ni tapacantos cargados. Hacé clic en <b>+ Agregar Herraje</b> para sumarlos.
+                    <div className="text-center py-5 bg-slate-50 rounded-lg border border-dashed border-slate-300 text-xs text-slate-500 space-y-1">
+                      <p>No hay herrajes, tapacantos ni correderas cargados.</p>
+                      <p className="text-[11px] text-slate-400">
+                        {primaryHardwareCatalog.length > 0
+                          ? 'Elegí un insumo de tu Maestro de Materiales arriba o tocá "+ Ítem Manual".'
+                          : 'Podés cargar tus herrajes y tapacantos en Insumos & Config o usar "+ Ítem Manual".'}
+                      </p>
                     </div>
                   ) : hardwareItems.map((hw, idx) => (
-                    <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2 bg-slate-50 rounded-lg border border-slate-200 text-xs">
-                      <div className="flex-1 min-w-[200px]">
-                        <input
-                          type="text"
-                          value={hw.name}
-                          onChange={(e) => {
-                            const copy = [...hardwareItems];
-                            copy[idx].name = e.target.value;
-                            setHardwareItems(copy);
-                          }}
-                          placeholder="Ej: Bisagras, correderas, tapacanto..."
-                          className="w-full p-1 border border-slate-200 rounded text-xs font-medium bg-white"
-                        />
+                    <div key={idx} className="flex flex-wrap sm:flex-nowrap items-end gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs">
+                      <div className="flex-1 min-w-[220px] space-y-1.5">
+                        <span className="text-[10px] text-slate-400 block font-bold">Herraje / Tapacanto / Insumo</span>
+                        {(materials || []).length > 0 && (
+                          <select
+                            value={hw.material_id ? String(hw.material_id) : 'custom'}
+                            onChange={(e) => handleSelectHardwareMaterial(idx, e.target.value)}
+                            className="w-full p-1.5 border border-slate-300 rounded text-xs font-bold bg-white text-slate-800 cursor-pointer"
+                          >
+                            <option value="custom">Carga manual / personalizado</option>
+                            {hardwareOnlyMaterials.length > 0 && (
+                              <optgroup label="Herrajes y Correderas (Maestro)">
+                                {hardwareOnlyMaterials.map(m => (
+                                  <option key={m.id} value={String(m.id)}>
+                                    {m.name} — {formatCurrency(m.unit_cost, currency)}/{m.unit}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {edgebandMaterials.length > 0 && (
+                              <optgroup label="Tapacantos (Maestro)">
+                                {edgebandMaterials.map(m => (
+                                  <option key={m.id} value={String(m.id)}>
+                                    {m.name} — {formatCurrency(m.unit_cost, currency)}/{m.unit}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {otherInsumosMaterials.length > 0 && (
+                              <optgroup label="Acabados, Consumibles y Otros (Maestro)">
+                                {otherInsumosMaterials.map(m => (
+                                  <option key={m.id} value={String(m.id)}>
+                                    {m.name} — {formatCurrency(m.unit_cost, currency)}/{m.unit}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {fallbackMaterialsForHardware.length > 0 && (
+                              <optgroup label="Placas y Maderas (Maestro)">
+                                {fallbackMaterialsForHardware.map(m => (
+                                  <option key={m.id} value={String(m.id)}>
+                                    {m.name} — {formatCurrency(m.unit_cost, currency)}/{m.unit}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                          </select>
+                        )}
+                        {(!hw.material_id || (materials || []).length === 0) && (
+                          <input
+                            type="text"
+                            value={hw.name}
+                            onChange={(e) => {
+                              const copy = [...hardwareItems];
+                              copy[idx].name = e.target.value;
+                              setHardwareItems(copy);
+                            }}
+                            placeholder="Ej: Bisagras, correderas, tapacanto..."
+                            className="w-full p-1.5 border border-slate-200 rounded text-xs font-medium bg-white"
+                          />
+                        )}
                       </div>
-                      <div className="w-20">
+                      <div className="w-24">
+                        <span className="text-[10px] text-slate-400 block font-bold truncate">
+                          Cant. ({hw.unit || 'un.'})
+                        </span>
                         <input
                           type="number"
-                          min="1"
+                          min="0"
+                          step="any"
                           value={hw.qty}
                           onChange={(e) => {
                             const copy = [...hardwareItems];
-                            copy[idx].qty = parseInt(e.target.value, 10) || 0;
+                            copy[idx].qty = parseFloat(e.target.value) || 0;
                             setHardwareItems(copy);
                           }}
-                          className="w-full p-1 border border-slate-200 rounded text-xs text-center font-bold text-amber-800 bg-white"
+                          className="w-full p-1.5 border border-slate-200 rounded text-xs text-center font-bold text-amber-800 bg-white"
                         />
                       </div>
                       <div className="w-28">
+                        <span className="text-[10px] text-slate-400 block font-bold">Costo Unitario</span>
                         <input
                           type="number"
-                          step="100"
+                          min="0"
+                          step="any"
                           value={hw.unit_cost}
                           onChange={(e) => {
                             const copy = [...hardwareItems];
                             copy[idx].unit_cost = parseFloat(e.target.value) || 0;
                             setHardwareItems(copy);
                           }}
-                          className="w-full p-1 border border-slate-200 rounded text-xs text-right font-mono bg-white"
+                          className="w-full p-1.5 border border-slate-200 rounded text-xs text-right font-mono bg-white"
                         />
                       </div>
-                      <div className="w-24 text-right font-bold text-slate-800">
-                        {formatCurrency(hw.qty * hw.unit_cost, currency)}
+                      <div className="w-24 text-right pb-1.5">
+                        <span className="text-[10px] text-slate-400 block font-bold">Subtotal</span>
+                        <span className="font-bold text-slate-800">
+                          {formatCurrency(hw.qty * hw.unit_cost, currency)}
+                        </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => setHardwareItems(hardwareItems.filter((_, i) => i !== idx))}
-                        className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                        className="text-slate-400 hover:text-rose-600 p-1.5 cursor-pointer"
+                        title="Quitar insumo"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
