@@ -297,6 +297,12 @@ async function initDatabase() {
   try {
     await runQuery(`ALTER TABLE products ADD COLUMN markup_percent REAL DEFAULT 45`);
   } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE products ADD COLUMN cut_layout TEXT`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE orders ADD COLUMN cut_layout TEXT`);
+  } catch (e) {}
 
   await seedInitialData();
 }

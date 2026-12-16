@@ -562,9 +562,9 @@ async function restoreBackupData(data) {
       await runQuery("DELETE FROM products");
       for (const p of data.products) {
         await runQuery(
-          `INSERT INTO products (id, code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at, materials_cost, overhead_cost, labor_cost, markup_percent)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [p.id, p.code, p.name, p.category, p.description, p.dimensions, p.estimated_hours, p.base_cost, p.sale_price, p.images, p.blueprints, p.cutlist, p.fittings, p.created_at, p.updated_at, p.materials_cost ?? 0, p.overhead_cost ?? 0, p.labor_cost ?? 0, p.markup_percent ?? 45]
+          `INSERT INTO products (id, code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, images, blueprints, cutlist, fittings, created_at, updated_at, materials_cost, overhead_cost, labor_cost, markup_percent, cut_layout)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [p.id, p.code, p.name, p.category, p.description, p.dimensions, p.estimated_hours, p.base_cost, p.sale_price, p.images, p.blueprints, p.cutlist, p.fittings, p.created_at, p.updated_at, p.materials_cost ?? 0, p.overhead_cost ?? 0, p.labor_cost ?? 0, p.markup_percent ?? 45, p.cut_layout ?? null]
         );
       }
     }
@@ -573,9 +573,9 @@ async function restoreBackupData(data) {
       await runQuery("DELETE FROM orders");
       for (const o of data.orders) {
         await runQuery(
-          `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at, rejection_reason, rejected_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at, o.rejection_reason ?? null, o.rejected_at ?? null]
+          `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at, rejection_reason, rejected_at, cut_layout)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at, o.rejection_reason ?? null, o.rejected_at ?? null, o.cut_layout ?? null]
         );
       }
     }
@@ -977,7 +977,8 @@ app.get('/api/products', async (req, res) => {
       images: p.images ? JSON.parse(p.images) : [],
       blueprints: p.blueprints ? JSON.parse(p.blueprints) : [],
       cutlist: p.cutlist ? JSON.parse(p.cutlist) : [],
-      fittings: p.fittings ? JSON.parse(p.fittings) : []
+      fittings: p.fittings ? JSON.parse(p.fittings) : [],
+      cut_layout: p.cut_layout ? JSON.parse(p.cut_layout) : null
     }));
     res.json(parsed);
   } catch (err) {
@@ -994,7 +995,8 @@ app.get('/api/products/:id', async (req, res) => {
       images: p.images ? JSON.parse(p.images) : [],
       blueprints: p.blueprints ? JSON.parse(p.blueprints) : [],
       cutlist: p.cutlist ? JSON.parse(p.cutlist) : [],
-      fittings: p.fittings ? JSON.parse(p.fittings) : []
+      fittings: p.fittings ? JSON.parse(p.fittings) : [],
+      cut_layout: p.cut_layout ? JSON.parse(p.cut_layout) : null
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1110,7 +1112,8 @@ app.put('/api/products/:id', async (req, res) => {
       images: JSON.parse(updated.images || '[]'),
       blueprints: JSON.parse(updated.blueprints || '[]'),
       cutlist: JSON.parse(updated.cutlist || '[]'),
-      fittings: JSON.parse(updated.fittings || '[]')
+      fittings: JSON.parse(updated.fittings || '[]'),
+      cut_layout: updated.cut_layout ? JSON.parse(updated.cut_layout) : null
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1188,6 +1191,24 @@ app.delete('/api/products/:id/blueprint/:index', async (req, res) => {
   }
 });
 
+// Guardar croquis 2D personalizado de un producto del catálogo
+app.patch('/api/products/:id/cut-layout', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const product = await getQuery("SELECT id FROM products WHERE id = ?", [id]);
+    if (!product) return res.status(404).json({ error: 'Producto no encontrado' });
+
+    const layout = req.body?.cut_layout ?? null;
+    await runQuery(
+      "UPDATE products SET cut_layout = ?, updated_at = datetime('now') WHERE id = ?",
+      [layout ? JSON.stringify(layout) : null, id]
+    );
+    res.json({ success: true, id: Number(id), cut_layout: layout });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ==========================================
 // 4. SEGUIMIENTO DE PEDIDOS (PIPELINE / KANBAN)
 // ==========================================
@@ -1198,7 +1219,8 @@ app.get('/api/orders', async (req, res) => {
       ...o,
       items: o.items ? JSON.parse(o.items) : [],
       cutlist: o.cutlist ? JSON.parse(o.cutlist) : [],
-      blueprints: o.blueprints ? JSON.parse(o.blueprints) : []
+      blueprints: o.blueprints ? JSON.parse(o.blueprints) : [],
+      cut_layout: o.cut_layout ? JSON.parse(o.cut_layout) : null
     }));
     res.json(parsed);
   } catch (err) {
@@ -1214,8 +1236,27 @@ app.get('/api/orders/:id', async (req, res) => {
       ...o,
       items: o.items ? JSON.parse(o.items) : [],
       cutlist: o.cutlist ? JSON.parse(o.cutlist) : [],
-      blueprints: o.blueprints ? JSON.parse(o.blueprints) : []
+      blueprints: o.blueprints ? JSON.parse(o.blueprints) : [],
+      cut_layout: o.cut_layout ? JSON.parse(o.cut_layout) : null
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Guardar croquis 2D personalizado de un pedido
+app.patch('/api/orders/:id/cut-layout', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const order = await getQuery("SELECT id FROM orders WHERE id = ?", [id]);
+    if (!order) return res.status(404).json({ error: 'Pedido no encontrado' });
+
+    const layout = req.body?.cut_layout ?? null;
+    await runQuery(
+      "UPDATE orders SET cut_layout = ?, updated_at = datetime('now') WHERE id = ?",
+      [layout ? JSON.stringify(layout) : null, id]
+    );
+    res.json({ success: true, id: Number(id), cut_layout: layout });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

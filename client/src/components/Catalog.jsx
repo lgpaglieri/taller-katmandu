@@ -110,6 +110,15 @@ export default function Catalog({
     refreshOverheadRate(false);
   }, [settings?.hourly_overhead_rate]);
 
+  // Mantener sincronizado el producto abierto en el modal de detalle cuando se guarda un croquis o cambio
+  useEffect(() => {
+    if (!selectedProduct) return;
+    const fresh = products.find(p => p.id === selectedProduct.id);
+    if (fresh && fresh !== selectedProduct) {
+      setSelectedProduct(fresh);
+    }
+  }, [products, selectedProduct]);
+
   const computeCostSnapshot = (hoursVal, matCostVal, includeLaborVal, markupVal, overheadRate = hourlyOverheadRate) => {
     const h = Math.max(0, Number(hoursVal) || 0);
     const mat = Math.max(0, Number(matCostVal) || 0);
@@ -555,7 +564,11 @@ export default function Catalog({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {onOptimizeCutlist && selectedProduct.cutlist?.length > 0 && (
                   <button
-                    onClick={() => onOptimizeCutlist(selectedProduct.name, selectedProduct.cutlist)}
+                    onClick={() => onOptimizeCutlist(selectedProduct.name, selectedProduct.cutlist, {
+                      entityType: 'product',
+                      entityId: selectedProduct.id,
+                      initialLayout: selectedProduct.cut_layout || null
+                    })}
                     className="bg-amber-700 hover:bg-amber-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition-all"
                   >
                     <Scissors className="w-3.5 h-3.5" /> Optimizar Corte 2D
@@ -687,7 +700,11 @@ export default function Catalog({
                     </button>
                     {onOptimizeCutlist && selectedProduct.cutlist && selectedProduct.cutlist.length > 0 && (
                       <button
-                        onClick={() => onOptimizeCutlist(selectedProduct.name, selectedProduct.cutlist)}
+                        onClick={() => onOptimizeCutlist(selectedProduct.name, selectedProduct.cutlist, {
+                      entityType: 'product',
+                      entityId: selectedProduct.id,
+                      initialLayout: selectedProduct.cut_layout || null
+                    })}
                         className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                       >
                         <Scissors className="w-3.5 h-3.5" /> Optimizar Corte 2D

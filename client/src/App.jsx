@@ -263,7 +263,7 @@ export default function App() {
             onPrintCutlist={(order) => setPrintingCutlist(order)}
             onPrintDossier={(order) => setPrintingDossier(order)}
             onPrintDeliveryReceipt={(order) => setPrintingDeliveryReceipt(order)}
-            onOptimizeCutlist={(title, cutlist) => setOptimizingCutlist({ title, cutlist })}
+            onOptimizeCutlist={(title, cutlist, meta) => setOptimizingCutlist({ title, cutlist, ...(meta || {}) })}
           />
         )}
 
@@ -288,7 +288,7 @@ export default function App() {
               handleOpenNewOrder(prod);
             }}
             settings={settings}
-            onOptimizeCutlist={(title, cutlist) => setOptimizingCutlist({ title, cutlist })}
+            onOptimizeCutlist={(title, cutlist, meta) => setOptimizingCutlist({ title, cutlist, ...(meta || {}) })}
           />
         )}
 
@@ -396,6 +396,22 @@ export default function App() {
           furnitureTitle={optimizingCutlist.title}
           materials={materials}
           settings={settings}
+          initialLayout={optimizingCutlist.initialLayout || null}
+          onSaveLayout={
+            optimizingCutlist.entityType && optimizingCutlist.entityId
+              ? async (layout) => {
+                  const { entityType, entityId } = optimizingCutlist;
+                  if (entityType === 'product') {
+                    await api.saveProductCutLayout(entityId, layout);
+                    setProducts(prev => prev.map(p => (p.id === entityId ? { ...p, cut_layout: layout } : p)));
+                  } else if (entityType === 'order') {
+                    await api.saveOrderCutLayout(entityId, layout);
+                    setOrders(prev => prev.map(o => (o.id === entityId ? { ...o, cut_layout: layout } : o)));
+                  }
+                  setOptimizingCutlist(prev => (prev ? { ...prev, initialLayout: layout } : null));
+                }
+              : null
+          }
           onClose={() => setOptimizingCutlist(null)}
         />
       )}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Kanban, 
   List, 
@@ -56,6 +56,15 @@ export default function OrdersPipeline({
   
   // Modal de Detalle
   const [selectedOrder, setSelectedOrder] = useState(null);
+
+  // Mantener sincronizado el pedido abierto en el modal de detalle cuando se guarda un croquis 2D
+  useEffect(() => {
+    if (!selectedOrder) return;
+    const fresh = orders.find(o => o.id === selectedOrder.id);
+    if (fresh && fresh !== selectedOrder) {
+      setSelectedOrder(fresh);
+    }
+  }, [orders, selectedOrder]);
 
   // Modal WhatsApp Directo
   const [whatsAppModalOrder, setWhatsAppModalOrder] = useState(null);
@@ -990,7 +999,11 @@ export default function OrdersPipeline({
                     <div className="flex items-center gap-2">
                       {onOptimizeCutlist && (
                         <button
-                          onClick={() => onOptimizeCutlist(selectedOrder.title, selectedOrder.cutlist)}
+                          onClick={() => onOptimizeCutlist(selectedOrder.title, selectedOrder.cutlist, {
+                            entityType: 'order',
+                            entityId: selectedOrder.id,
+                            initialLayout: selectedOrder.cut_layout || null
+                          })}
                           className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
                         >
                           <Scissors className="w-3.5 h-3.5" /> Optimizar Corte 2D

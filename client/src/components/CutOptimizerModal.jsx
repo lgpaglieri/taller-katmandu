@@ -16,7 +16,8 @@ import {
   Unlock,
   Move,
   Magnet,
-  RotateCcw
+  RotateCcw,
+  Save
 } from 'lucide-react';
 import { optimizeCutlist } from '../utils/cutOptimizer';
 import { escapeHtml } from '../utils/formatters';
@@ -30,25 +31,38 @@ export default function CutOptimizerModal({
   furnitureTitle, 
   cutlist = [], 
   materials = [],
+  initialLayout = null,
+  onSaveLayout = null,
   onClose 
 }) {
-  const [sheetWidth, setSheetWidth] = useState(2750);
-  const [sheetHeight, setSheetHeight] = useState(1830);
-  const [kerf, setKerf] = useState(4);
-  const [trimMargin, setTrimMargin] = useState(10);
-  const [allowRotation, setAllowRotation] = useState(true);
+  const [sheetWidth, setSheetWidth] = useState(() => initialLayout?.sheetWidth ?? 2750);
+  const [sheetHeight, setSheetHeight] = useState(() => initialLayout?.sheetHeight ?? 1830);
+  const [kerf, setKerf] = useState(() => initialLayout?.kerf ?? 4);
+  const [trimMargin, setTrimMargin] = useState(() => initialLayout?.trimMargin ?? 10);
+  const [allowRotation, setAllowRotation] = useState(() => (
+    initialLayout?.allowRotation !== undefined ? Boolean(initialLayout.allowRotation) : true
+  ));
   const [selectedSheetIndex, setSelectedSheetIndex] = useState(0);
   const [showStrategies, setShowStrategies] = useState(false);
-  const [rotationOverrides, setRotationOverrides] = useState({});
+  const [rotationOverrides, setRotationOverrides] = useState(() => (
+    initialLayout?.rotationOverrides && typeof initialLayout.rotationOverrides === 'object'
+      ? initialLayout.rotationOverrides
+      : {}
+  ));
   const [tableTab, setTableTab] = useState('all'); // 'all' | 'sheet'
   const [selectedMaterialFilter, setSelectedMaterialFilter] = useState('all'); // 'all' o nombre de melamina
 
   // Estado de edición interactiva 2D (arrastrar / rotar / acomodar piezas en el croquis)
   const svgRef = useRef(null);
-  const [manualPlacements, setManualPlacements] = useState({});
+  const [manualPlacements, setManualPlacements] = useState(() => (
+    initialLayout?.manualPlacements && typeof initialLayout.manualPlacements === 'object'
+      ? initialLayout.manualPlacements
+      : {}
+  ));
   const [selectedPieceId, setSelectedPieceId] = useState(null);
   const [dragState, setDragState] = useState(null);
   const [snapEnabled, setSnapEnabled] = useState(true);
+  const [saveStatus, setSaveStatus] = useState(initialLayout ? 'saved' : 'idle'); // 'idle' | 'saving' | 'saved' | 'error'
 
   const numericSheetW = Number(sheetWidth) || 2750;
   const numericSheetH = Number(sheetHeight) || 1830;
@@ -68,12 +82,82 @@ export default function CutOptimizerModal({
     });
   }, [numericSheetW, numericSheetH, numericKerf, numericTrim, allowRotation, rotationOverrides, cutlist]);
 
-  // Si cambian los parámetros base o el despiece, reiniciar acomodos manuales
+  // Si cambian los parámetros base o el despiece DESPUÉS de cargar el croquis guardado, reiniciar acomodos manuales
+  const isFirstResultRef = useRef(true);
   useEffect(() => {
+    if (isFirstResultRef.current) {
+      isFirstResultRef.current = false;
+      return;
+    }
     setManualPlacements({});
     setSelectedPieceId(null);
     setDragState(null);
   }, [result]);
+
+  // Payload persistible del croquis 2D
+  const layoutPayload = useMemo(() => ({
+    sheetWidth: numericSheetW,
+    sheetHeight: numericSheetH,
+    kerf: numericKerf,
+    trimMargin: numericTrim,
+    allowRotation,
+    rotationOverrides,
+    manualPlacements
+  }), [numericSheetW, numericSheetH, numericKerf, numericTrim, allowRotation, rotationOverrides, manualPlacements]);
+
+  const lastSavedJsonRef = useRef(JSON.stringify({
+    sheetWidth: Number(initialLayout?.sheetWidth ?? 2750) || 2750,
+    sheetHeight: Number(initialLayout?.sheetHeight ?? 1830) || 1830,
+    kerf: Number(initialLayout?.kerf ?? 4) || 4,
+    trimMargin: Number(initialLayout?.trimMargin ?? 10) || 10,
+    allowRotation: initialLayout?.allowRotation !== undefined ? Boolean(initialLayout.allowRotation) : true,
+    rotationOverrides: initialLayout?.rotationOverrides && typeof initialLayout.rotationOverrides === 'object' ? initialLayout.rotationOverrides : {},
+    manualPlacements: initialLayout?.manualPlacements && typeof initialLayout.manualPlacements === 'object' ? initialLayout.manualPlacements : {}
+  }));
+  const saveTimerRef = useRef(null);
+
+  const persistLayoutNow = async (payloadToSave = layoutPayload) => {
+    if (!onSaveLayout) return;
+    const serialized = JSON.stringify(payloadToSave);
+    if (serialized === lastSavedJsonRef.current) return;
+    setSaveStatus('saving');
+    try {
+      await onSaveLayout(payloadToSave);
+      lastSavedJsonRef.current = serialized;
+      setSaveStatus('saved');
+    } catch (err) {
+      console.error('Error guardando croquis 2D:', err);
+      setSaveStatus('error');
+    }
+  };
+
+  // Guardado automático con pequeño debounce al soltar piezas o modificar ajustes
+  useEffect(() => {
+    if (!onSaveLayout || dragState) return;
+    const serialized = JSON.stringify(layoutPayload);
+    if (serialized === lastSavedJsonRef.current) return;
+
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      persistLayoutNow(layoutPayload);
+    }, 350);
+
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [layoutPayload, dragState, onSaveLayout]);
+
+  // Al cerrar el modal, asegurar que cualquier cambio pendiente quede guardado en la base de datos
+  const handleSafeClose = async () => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (onSaveLayout) {
+      await persistLayoutNow(layoutPayload);
+    }
+    onClose();
+  };
 
   // Aplicar posiciones/rotaciones manuales sobre las placas optimizadas
   const effectiveSheets = useMemo(() => {
@@ -771,7 +855,7 @@ export default function CutOptimizerModal({
             )}
 
             <button
-              onClick={onClose}
+              onClick={handleSafeClose}
               className="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer"
             >
               ✕
@@ -1698,16 +1782,44 @@ export default function CutOptimizerModal({
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center no-print rounded-b-2xl">
-          <div className="text-xs text-slate-500">
-            Algoritmo Guillotina 2D optimizado para escuadradora de carpintería.
+        <div className="p-4 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-800 flex flex-wrap justify-between items-center gap-3 no-print rounded-b-2xl">
+          <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2">
+            <span>Algoritmo Guillotina 2D optimizado para escuadradora de carpintería.</span>
+            {onSaveLayout && saveStatus === 'saving' && (
+              <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800">
+                Guardando croquis...
+              </span>
+            )}
+            {onSaveLayout && saveStatus === 'saved' && (
+              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
+                <CheckCircle className="w-3 h-3" /> Croquis guardado automáticamente
+              </span>
+            )}
+            {onSaveLayout && saveStatus === 'error' && (
+              <span className="text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
+                No se pudo guardar (reintentá con Guardar)
+              </span>
+            )}
           </div>
-          <button
-            onClick={onClose}
-            className="bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-white font-bold text-xs px-5 py-2 rounded-xl cursor-pointer"
-          >
-            Cerrar
-          </button>
+          <div className="flex items-center gap-2">
+            {onSaveLayout && (
+              <button
+                type="button"
+                onClick={() => persistLayoutNow(layoutPayload)}
+                disabled={saveStatus === 'saving'}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded-xl cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{saveStatus === 'saving' ? 'Guardando...' : 'Guardar croquis'}</span>
+              </button>
+            )}
+            <button
+              onClick={handleSafeClose}
+              className="bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-white font-bold text-xs px-5 py-2 rounded-xl cursor-pointer"
+            >
+              Cerrar
+            </button>
+          </div>
         </div>
 
       </div>

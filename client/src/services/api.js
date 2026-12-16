@@ -75,6 +75,7 @@ export const api = {
     return request(`/products/${id}/upload-blueprint`, { method: 'POST', body: formData });
   },
   deleteProductBlueprint: (id, index) => request(`/products/${id}/blueprint/${index}`, { method: 'DELETE' }),
+  saveProductCutLayout: (id, cut_layout) => request(`/products/${id}/cut-layout`, { method: 'PATCH', body: JSON.stringify({ cut_layout }) }),
 
   // Pedidos
   getOrders: () => request('/orders'),
@@ -82,6 +83,7 @@ export const api = {
   createOrder: (data) => request('/orders', { method: 'POST', body: JSON.stringify(data) }),
   updateOrder: (id, data) => request(`/orders/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   updateOrderStatus: (id, status) => request(`/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  saveOrderCutLayout: (id, cut_layout) => request(`/orders/${id}/cut-layout`, { method: 'PATCH', body: JSON.stringify({ cut_layout }) }),
   deleteOrder: (id) => request(`/orders/${id}`, { method: 'DELETE' }),
   addOrderPayment: (id, data) => request(`/orders/${id}/add-payment`, { method: 'POST', body: JSON.stringify(data) }),
   uploadOrderBlueprint: (id, file) => {
