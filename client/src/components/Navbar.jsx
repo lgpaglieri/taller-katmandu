@@ -20,7 +20,8 @@ import {
   Sparkles,
   Factory,
   LogOut,
-  User
+  User,
+  BarChart3
 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 
@@ -37,6 +38,7 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
 
   const navItems = [
     { id: 'dashboard', label: 'Tablero General', shortLabel: 'Tablero', icon: LayoutDashboard, desc: 'Métricas y accesos rápidos' },
+    { id: 'indicators', label: 'Indicadores del Negocio', shortLabel: 'Indicadores', icon: BarChart3, desc: 'Canales, ventas, ticket medio y KPIs' },
     { id: 'orders', label: 'Seguimiento de Pedidos', shortLabel: 'Pedidos', icon: Kanban, desc: 'Kanban y producción de taller' },
     { id: 'purchases', label: 'Programar Compras', shortLabel: 'Compras', icon: ShoppingCart, desc: 'Placas, herrajes e insumos' },
     { id: 'catalog', label: 'Catálogo & Planos', shortLabel: 'Catálogo', icon: Layers, desc: 'Muebles, planos y despieces' },

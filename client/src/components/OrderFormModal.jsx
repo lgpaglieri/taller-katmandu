@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Hammer, X, Calendar, DollarSign, User, MapPin, CreditCard } from 'lucide-react';
-import { formatCurrency, ORDER_STATUSES, PAYMENT_METHODS } from '../utils/formatters';
+import { formatCurrency, ORDER_STATUSES, PAYMENT_METHODS, CONTACT_CHANNELS } from '../utils/formatters';
 import { api } from '../services/api';
 
 export default function OrderFormModal({ 
@@ -19,6 +19,7 @@ export default function OrderFormModal({
     client_phone: order?.client_phone || '',
     client_email: order?.client_email || '',
     client_address: order?.client_address || '',
+    contact_channel: order?.contact_channel || '',
     title: order?.title || (initialProduct ? initialProduct.name : ''),
     status: order?.status || 'confirmado',
     priority: order?.priority || 'normal',
@@ -170,7 +171,7 @@ export default function OrderFormModal({
                   className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Dirección de Entrega / Instalación</label>
                 <input
                   type="text"
@@ -179,6 +180,19 @@ export default function OrderFormModal({
                   onChange={(e) => setFormData({ ...formData, client_address: e.target.value })}
                   className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Canal de Contacto</label>
+                <select
+                  value={formData.contact_channel}
+                  onChange={(e) => setFormData({ ...formData, contact_channel: e.target.value })}
+                  className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white font-semibold"
+                >
+                  <option value="">Seleccionar canal...</option>
+                  {CONTACT_CHANNELS.map(ch => (
+                    <option key={ch.id} value={ch.id}>{ch.label}</option>
+                  ))}
+                </select>
               </div>
             </div>
           </div>

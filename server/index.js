@@ -573,9 +573,9 @@ async function restoreBackupData(data) {
       await runQuery("DELETE FROM orders");
       for (const o of data.orders) {
         await runQuery(
-          `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at, rejection_reason, rejected_at, cut_layout)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at, o.rejection_reason ?? null, o.rejected_at ?? null, o.cut_layout ?? null]
+          `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at, rejection_reason, rejected_at, cut_layout, contact_channel, source_quote_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at, o.rejection_reason ?? null, o.rejected_at ?? null, o.cut_layout ?? null, o.contact_channel ?? '', o.source_quote_id ?? null]
         );
       }
     }
@@ -595,9 +595,9 @@ async function restoreBackupData(data) {
       await runQuery("DELETE FROM quotes");
       for (const q of data.quotes) {
         await runQuery(
-          `INSERT INTO quotes (id, quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, created_at, rejection_reason, rejected_at, approved_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [q.id, q.quote_number, q.client_name, q.client_phone, q.client_address, q.project_title, q.date, q.valid_until, q.materials_cost, q.hardware_cost, q.labor_cost, q.overhead_cost, q.total_cost, q.markup_percent, q.subtotal, q.discount_amount, q.final_price, q.status, q.details, q.notes, q.created_at, q.rejection_reason ?? null, q.rejected_at ?? null, q.approved_at ?? null]
+          `INSERT INTO quotes (id, quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, created_at, rejection_reason, rejected_at, approved_at, contact_channel)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [q.id, q.quote_number, q.client_name, q.client_phone, q.client_address, q.project_title, q.date, q.valid_until, q.materials_cost, q.hardware_cost, q.labor_cost, q.overhead_cost, q.total_cost, q.markup_percent, q.subtotal, q.discount_amount, q.final_price, q.status, q.details, q.notes, q.created_at, q.rejection_reason ?? null, q.rejected_at ?? null, q.approved_at ?? null, q.contact_channel ?? '']
         );
       }
     }
@@ -1283,7 +1283,9 @@ app.post('/api/orders', async (req, res) => {
       installation_required,
       items,
       cutlist,
-      blueprints
+      blueprints,
+      contact_channel,
+      source_quote_id
     } = req.body;
 
     const total = Number(total_price) || 0;
@@ -1292,8 +1294,8 @@ app.post('/api/orders', async (req, res) => {
     const finalOrderNumber = order_number || `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`;
 
     const result = await runQuery(
-      `INSERT INTO orders (order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+      `INSERT INTO orders (order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, contact_channel, source_quote_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
       [
         finalOrderNumber,
         client_name,
@@ -1313,7 +1315,9 @@ app.post('/api/orders', async (req, res) => {
         installation_required ? 1 : 0,
         JSON.stringify(items || []),
         JSON.stringify(cutlist || []),
-        JSON.stringify(blueprints || [])
+        JSON.stringify(blueprints || []),
+        String(contact_channel || '').trim(),
+        source_quote_id ? Number(source_quote_id) : null
       ]
     );
 
@@ -1363,7 +1367,8 @@ app.put('/api/orders/:id', async (req, res) => {
       installation_required,
       items,
       cutlist,
-      blueprints
+      blueprints,
+      contact_channel
     } = req.body;
 
     const total = Number(total_price) || 0;
@@ -1371,7 +1376,7 @@ app.put('/api/orders/:id', async (req, res) => {
     const balance = balance_pending !== undefined ? Number(balance_pending) : Math.max(0, total - deposit);
 
     await runQuery(
-      `UPDATE orders SET order_number=?, client_name=?, client_phone=?, client_email=?, client_address=?, title=?, status=?, priority=?, total_price=?, deposit_paid=?, balance_pending=?, estimated_cost=?, order_date=?, delivery_date_promised=?, completion_date=?, notes=?, installation_required=?, items=?, cutlist=?, blueprints=?, updated_at=datetime('now')
+      `UPDATE orders SET order_number=?, client_name=?, client_phone=?, client_email=?, client_address=?, title=?, status=?, priority=?, total_price=?, deposit_paid=?, balance_pending=?, estimated_cost=?, order_date=?, delivery_date_promised=?, completion_date=?, notes=?, installation_required=?, items=?, cutlist=?, blueprints=?, contact_channel=?, updated_at=datetime('now')
        WHERE id = ?`,
       [
         order_number,
@@ -1394,6 +1399,7 @@ app.put('/api/orders/:id', async (req, res) => {
         JSON.stringify(items || []),
         JSON.stringify(cutlist || []),
         JSON.stringify(blueprints || []),
+        String(contact_channel || '').trim(),
         id
       ]
     );
@@ -2831,6 +2837,482 @@ app.get('/api/financial-position', async (req, res) => {
 });
 
 // ==========================================
+// 6.1 INDICADORES DEL NEGOCIO (BI & ANALYTICS)
+// ==========================================
+app.get('/api/business-indicators', async (req, res) => {
+  try {
+    const nowParts = getLocalTimeParts(new Date(), BACKUP_TIMEZONE);
+    const currentMonth = `${nowParts.year}-${nowParts.month}`;
+    const todayKey = nowParts.dateKey;
+
+    const requestedMonth = String(req.query.month || currentMonth).trim();
+    const isAllTime = requestedMonth === 'all';
+    const selectedMonth = isAllTime
+      ? 'all'
+      : (/^\d{4}-\d{2}$/.test(requestedMonth) ? requestedMonth : currentMonth);
+
+    const [allOrdersRaw, allQuotesRaw, allTransactions, settingsRows] = await Promise.all([
+      allQuery("SELECT * FROM orders ORDER BY id DESC"),
+      allQuery("SELECT * FROM quotes ORDER BY id DESC"),
+      allQuery("SELECT * FROM transactions ORDER BY date DESC, id DESC"),
+      allQuery("SELECT key, value FROM settings")
+    ]);
+
+    const settings = {};
+    settingsRows.forEach(r => { settings[r.key] = r.value; });
+
+    const allOrders = allOrdersRaw.map(o => ({
+      ...o,
+      items: (() => { try { return o.items ? JSON.parse(o.items) : []; } catch { return []; } })()
+    }));
+
+    // Meses disponibles ordenados desc
+    const monthSet = new Set([currentMonth]);
+    const extractMonth = (d) => (typeof d === 'string' && /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : null);
+    allOrders.forEach(o => { const m = extractMonth(o.order_date || o.created_at); if (m) monthSet.add(m); });
+    allQuotesRaw.forEach(q => { const m = extractMonth(q.date || q.created_at); if (m) monthSet.add(m); });
+    allTransactions.forEach(t => { const m = extractMonth(t.date || t.created_at); if (m) monthSet.add(m); });
+    const availableMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+
+    const matchesPeriod = (dateStr) => {
+      if (isAllTime) return true;
+      return extractMonth(dateStr) === selectedMonth;
+    };
+
+    const APPROVED_ORDER_STATUSES = new Set([
+      'confirmado', 'en_planos', 'materiales_listos', 'en_corte',
+      'en_armado', 'listo_entrega', 'entregado'
+    ]);
+    const REJECTED_ORDER_STATUSES = new Set(['no_aprobado', 'cancelado']);
+
+    // Detectar pedidos que nacieron de una cotización para no duplicar consultas
+    const quoteNumberSet = new Set(allQuotesRaw.map(q => q.quote_number).filter(Boolean));
+    const isOrderLinkedToQuote = (o) => {
+      if (o.source_quote_id) return true;
+      const notes = String(o.notes || '');
+      const match = notes.match(/COT-\d{4}-\d+/);
+      if (match && quoteNumberSet.has(match[0])) return true;
+      return false;
+    };
+
+    const periodQuotes = allQuotesRaw.filter(q => matchesPeriod(q.date || q.created_at));
+    const periodOrders = allOrders.filter(o => matchesPeriod(o.order_date || o.created_at));
+    const periodTransactions = allTransactions.filter(t => matchesPeriod(t.date || t.created_at));
+
+    // 1. CONSULTAS Y ACEPTACIÓN POR CANAL DE CONTACTO (sin duplicar quote -> order)
+    const channelMap = {};
+    const ensureChannel = (rawCh) => {
+      const ch = String(rawCh || '').trim() || 'sin_especificar';
+      if (!channelMap[ch]) {
+        channelMap[ch] = {
+          channel: ch,
+          consultas: 0,
+          aceptados: 0,
+          rechazados: 0,
+          pendientes: 0,
+          facturacionAprobada: 0,
+          montoCotizadoTotal: 0
+        };
+      }
+      return channelMap[ch];
+    };
+
+    let totalConsultas = 0;
+    let totalAceptados = 0;
+    let totalRechazados = 0;
+    let totalPendientes = 0;
+    let pipelineAbiertoMonto = 0;
+    let pipelineAbiertoCantidad = 0;
+    const motivosMap = {};
+
+    const registerRejectionReason = (reasonRaw, amount) => {
+      const reason = String(reasonRaw || '').trim() || 'Sin especificar';
+      if (!motivosMap[reason]) motivosMap[reason] = { reason, count: 0, amount: 0 };
+      motivosMap[reason].count += 1;
+      motivosMap[reason].amount += Number(amount) || 0;
+    };
+
+    // Contar cotizaciones del período
+    periodQuotes.forEach(q => {
+      const entry = ensureChannel(q.contact_channel);
+      const amt = Number(q.final_price) || 0;
+      entry.consultas += 1;
+      entry.montoCotizadoTotal += amt;
+      totalConsultas += 1;
+
+      if (q.status === 'aprobado') {
+        entry.aceptados += 1;
+        entry.facturacionAprobada += amt;
+        totalAceptados += 1;
+      } else if (q.status === 'no_aprobado' || q.status === 'rechazado') {
+        entry.rechazados += 1;
+        totalRechazados += 1;
+        registerRejectionReason(q.rejection_reason, amt);
+      } else {
+        entry.pendientes += 1;
+        totalPendientes += 1;
+        pipelineAbiertoCantidad += 1;
+        pipelineAbiertoMonto += amt;
+      }
+    });
+
+    // Contar pedidos directos (que NO provienen de una cotización existente)
+    periodOrders.forEach(o => {
+      if (isOrderLinkedToQuote(o)) return;
+      const entry = ensureChannel(o.contact_channel);
+      const amt = Number(o.total_price) || 0;
+      entry.consultas += 1;
+      entry.montoCotizadoTotal += amt;
+      totalConsultas += 1;
+
+      if (APPROVED_ORDER_STATUSES.has(o.status)) {
+        entry.aceptados += 1;
+        entry.facturacionAprobada += amt;
+        totalAceptados += 1;
+      } else if (REJECTED_ORDER_STATUSES.has(o.status)) {
+        entry.rechazados += 1;
+        totalRechazados += 1;
+        registerRejectionReason(o.rejection_reason, amt);
+      } else {
+        entry.pendientes += 1;
+        totalPendientes += 1;
+        pipelineAbiertoCantidad += 1;
+        pipelineAbiertoMonto += amt;
+      }
+    });
+
+    const channelStats = Object.values(channelMap)
+      .map(c => {
+        const decididos = c.aceptados + c.rechazados;
+        return {
+          ...c,
+          tasaAceptacion: c.consultas > 0 ? Math.round((c.aceptados / c.consultas) * 1000) / 10 : 0,
+          tasaSobreDecididos: decididos > 0 ? Math.round((c.aceptados / decididos) * 1000) / 10 : null,
+          ticketPromedio: c.aceptados > 0 ? Math.round(c.facturacionAprobada / c.aceptados) : 0
+        };
+      })
+      .sort((a, b) => (b.consultas - a.consultas) || (b.facturacionAprobada - a.facturacionAprobada));
+
+    const totalDecididosGlobal = totalAceptados + totalRechazados;
+    const tasaAceptacionGlobal = totalConsultas > 0
+      ? Math.round((totalAceptados / totalConsultas) * 1000) / 10
+      : 0;
+    const tasaSobreDecididosGlobal = totalDecididosGlobal > 0
+      ? Math.round((totalAceptados / totalDecididosGlobal) * 1000) / 10
+      : 0;
+
+    // 2. PRODUCTOS MÁS VENDIDOS & MONTO MEDIO DE COMPRA (TICKET PROMEDIO)
+    const approvedOrdersPeriod = periodOrders.filter(o => APPROVED_ORDER_STATUSES.has(o.status));
+    const approvedOrdersAllTime = allOrders.filter(o => APPROVED_ORDER_STATUSES.has(o.status));
+
+    const computeTicketMetrics = (ordersList) => {
+      const prices = ordersList.map(o => Number(o.total_price) || 0).filter(v => v > 0).sort((a, b) => a - b);
+      const totalFacturado = prices.reduce((s, v) => s + v, 0);
+      const count = prices.length;
+      const avg = count > 0 ? Math.round(totalFacturado / count) : 0;
+      const median = count > 0
+        ? (count % 2 === 1 ? Math.round(prices[Math.floor(count / 2)]) : Math.round((prices[count / 2 - 1] + prices[count / 2]) / 2))
+        : 0;
+      return {
+        cantidadPedidosAprobados: ordersList.length,
+        facturacionTotalPedidos: Math.round(totalFacturado),
+        ticketPromedio: avg,
+        ticketMediano: median,
+        ticketMinimo: count > 0 ? Math.round(prices[0]) : 0,
+        ticketMaximo: count > 0 ? Math.round(prices[count - 1]) : 0
+      };
+    };
+
+    const ticketPeriod = computeTicketMetrics(approvedOrdersPeriod);
+    const ticketAllTime = computeTicketMetrics(approvedOrdersAllTime);
+
+    const productsMap = {};
+    approvedOrdersPeriod.forEach(o => {
+      const orderTotal = Number(o.total_price) || 0;
+      const orderCost = Number(o.estimated_cost) || 0;
+      const items = Array.isArray(o.items) && o.items.length > 0
+        ? o.items
+        : [{ name: o.title || 'Trabajo a medida', qty: 1 }];
+      const totalQtyInOrder = items.reduce((s, it) => s + (Number(it.qty) || 1), 0) || 1;
+
+      items.forEach(it => {
+        const displayName = String(it.name || o.title || 'Trabajo a medida').trim();
+        const key = displayName.toLowerCase().replace(/\s+/g, ' ');
+        const qty = Number(it.qty) || 1;
+        const share = qty / totalQtyInOrder;
+
+        if (!productsMap[key]) {
+          productsMap[key] = {
+            name: displayName,
+            unidades: 0,
+            pedidos: 0,
+            facturacionTotal: 0,
+            costoTotal: 0
+          };
+        }
+        productsMap[key].unidades += qty;
+        productsMap[key].pedidos += 1;
+        productsMap[key].facturacionTotal += orderTotal * share;
+        productsMap[key].costoTotal += orderCost * share;
+      });
+    });
+
+    const topProducts = Object.values(productsMap)
+      .map(p => ({
+        name: p.name,
+        unidades: Math.round(p.unidades * 10) / 10,
+        pedidos: p.pedidos,
+        facturacionTotal: Math.round(p.facturacionTotal),
+        precioPromedio: p.unidades > 0 ? Math.round(p.facturacionTotal / p.unidades) : 0,
+        margenPromedioPorcentaje: p.facturacionTotal > 0 && p.costoTotal > 0
+          ? Math.round(((p.facturacionTotal - p.costoTotal) / p.facturacionTotal) * 1000) / 10
+          : null
+      }))
+      .sort((a, b) => (b.unidades - a.unidades) || (b.facturacionTotal - a.facturacionTotal))
+      .slice(0, 12);
+
+    // 3. GASTOS E INGRESOS DEL MES (CAJA REAL) + COMPARATIVA MES ANTERIOR
+    const summarizeTx = (txList) => {
+      let ingresos = 0;
+      let egresos = 0;
+      let ingresosOperativos = 0;
+      let egresosOperativos = 0;
+      const egresosCatMap = {};
+      const ingresosMedioMap = {};
+
+      txList.forEach(t => {
+        const amt = Number(t.amount) || 0;
+        const isAdj = t.category === 'ajuste_saldo';
+        if (t.type === 'ingreso') {
+          ingresos += amt;
+          if (!isAdj) ingresosOperativos += amt;
+          const pm = t.payment_method || 'otro';
+          ingresosMedioMap[pm] = (ingresosMedioMap[pm] || 0) + amt;
+        } else {
+          egresos += amt;
+          if (!isAdj) egresosOperativos += amt;
+          const cat = t.category || 'otros_gastos';
+          egresosCatMap[cat] = (egresosCatMap[cat] || 0) + amt;
+        }
+      });
+
+      const egresosPorCategoria = Object.entries(egresosCatMap)
+        .map(([category, total]) => ({
+          category,
+          total: Math.round(total),
+          porcentaje: egresos > 0 ? Math.round((total / egresos) * 1000) / 10 : 0
+        }))
+        .sort((a, b) => b.total - a.total);
+
+      const ingresosPorMedio = Object.entries(ingresosMedioMap)
+        .map(([method, total]) => ({
+          method,
+          total: Math.round(total),
+          porcentaje: ingresos > 0 ? Math.round((total / ingresos) * 1000) / 10 : 0
+        }))
+        .sort((a, b) => b.total - a.total);
+
+      return {
+        ingresos: Math.round(ingresos),
+        egresos: Math.round(egresos),
+        resultadoNeto: Math.round(ingresos - egresos),
+        ingresosOperativos: Math.round(ingresosOperativos),
+        egresosOperativos: Math.round(egresosOperativos),
+        egresosPorCategoria,
+        ingresosPorMedio
+      };
+    };
+
+    const cashflowPeriod = summarizeTx(periodTransactions);
+
+    // Mes anterior (solo si hay mes específico seleccionado)
+    let prevMonthSummary = null;
+    if (!isAllTime) {
+      const [yStr, mStr] = selectedMonth.split('-');
+      const prevDate = new Date(Number(yStr), Number(mStr) - 2, 1);
+      const prevMonthKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+      const prevTx = allTransactions.filter(t => extractMonth(t.date || t.created_at) === prevMonthKey);
+      const prevData = summarizeTx(prevTx);
+      const pctDelta = (curr, prev) => (prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : null);
+      prevMonthSummary = {
+        month: prevMonthKey,
+        ingresos: prevData.ingresos,
+        egresos: prevData.egresos,
+        resultadoNeto: prevData.resultadoNeto,
+        variacionIngresosPct: pctDelta(cashflowPeriod.ingresos, prevData.ingresos),
+        variacionEgresosPct: pctDelta(cashflowPeriod.egresos, prevData.egresos)
+      };
+    }
+
+    // Tendencia últimos 6 meses (terminando en selectedMonth o currentMonth)
+    const anchorMonth = isAllTime ? currentMonth : selectedMonth;
+    const [ay, am] = anchorMonth.split('-').map(Number);
+    const trendMonths = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(ay, am - 1 - i, 1);
+      trendMonths.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    }
+    const tendenciaMensual = trendMonths.map(mk => {
+      const mTx = allTransactions.filter(t => extractMonth(t.date || t.created_at) === mk);
+      const mIng = mTx.filter(t => t.type === 'ingreso').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const mEgr = mTx.filter(t => t.type === 'egreso').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const mOrd = allOrders.filter(o => extractMonth(o.order_date || o.created_at) === mk && APPROVED_ORDER_STATUSES.has(o.status));
+      const mQuotes = allQuotesRaw.filter(q => extractMonth(q.date || q.created_at) === mk);
+      const mDirect = allOrders.filter(o => extractMonth(o.order_date || o.created_at) === mk && !isOrderLinkedToQuote(o));
+      return {
+        month: mk,
+        ingresos: Math.round(mIng),
+        egresos: Math.round(mEgr),
+        neto: Math.round(mIng - mEgr),
+        pedidosAprobados: mOrd.length,
+        consultas: mQuotes.length + mDirect.length
+      };
+    });
+
+    // 4. INDICADORES COMPLEMENTARIOS DE TALLER
+    // 4a. Cumplimiento de fechas de entrega & plazo promedio de fabricación
+    const deliveredOrders = (isAllTime ? allOrders : periodOrders).filter(o => o.status === 'entregado');
+    let entregasATiempo = 0;
+    let entregasConDemora = 0;
+    let sumProdDays = 0;
+    let countProdDays = 0;
+
+    deliveredOrders.forEach(o => {
+      const done = (o.completion_date || '').slice(0, 10);
+      const promised = (o.delivery_date_promised || '').slice(0, 10);
+      const started = (o.order_date || o.created_at || '').slice(0, 10);
+      if (done && promised) {
+        if (done <= promised) entregasATiempo += 1;
+        else entregasConDemora += 1;
+      }
+      if (done && started) {
+        const diff = Math.round((new Date(`${done}T00:00:00Z`) - new Date(`${started}T00:00:00Z`)) / 86400000);
+        if (diff >= 0 && diff <= 365) {
+          sumProdDays += diff;
+          countProdDays += 1;
+        }
+      }
+    });
+
+    const entregasEvaluadas = entregasATiempo + entregasConDemora;
+    const tasaCumplimientoEntregas = entregasEvaluadas > 0
+      ? Math.round((entregasATiempo / entregasEvaluadas) * 1000) / 10
+      : null;
+    const diasPromedioProduccion = countProdDays > 0
+      ? Math.round((sumProdDays / countProdDays) * 10) / 10
+      : null;
+
+    const pedidosAtrasadosActuales = allOrders.filter(o => {
+      if (['entregado', 'cancelado', 'no_aprobado', 'presupuesto'].includes(o.status)) return false;
+      const promised = (o.delivery_date_promised || '').slice(0, 10);
+      return promised && promised < todayKey;
+    }).length;
+
+    // 4b. Fidelización / Clientes Recurrentes (histórico sobre pedidos aprobados)
+    const clientMap = {};
+    approvedOrdersAllTime.forEach(o => {
+      const digits = String(o.client_phone || '').replace(/\D/g, '');
+      const cleanName = String(o.client_name || '').trim().toLowerCase();
+      const key = digits.length >= 7 ? `tel:${digits.slice(-8)}` : `name:${cleanName || o.id}`;
+      if (!clientMap[key]) {
+        clientMap[key] = {
+          name: o.client_name || 'Cliente',
+          phone: o.client_phone || '',
+          pedidos: 0,
+          facturacion: 0
+        };
+      }
+      clientMap[key].pedidos += 1;
+      clientMap[key].facturacion += Number(o.total_price) || 0;
+    });
+    const allClients = Object.values(clientMap);
+    const clientesRecurrentes = allClients.filter(c => c.pedidos > 1).length;
+    const tasaRecurrencia = allClients.length > 0
+      ? Math.round((clientesRecurrentes / allClients.length) * 1000) / 10
+      : 0;
+    const topClientes = [...allClients]
+      .sort((a, b) => b.facturacion - a.facturacion)
+      .slice(0, 5)
+      .map(c => ({ ...c, facturacion: Math.round(c.facturacion) }));
+
+    // 4c. Margen bruto promedio del período & cobertura del Punto de Equilibrio mensual
+    const totalVentasConCosto = approvedOrdersPeriod
+      .filter(o => Number(o.estimated_cost) > 0 && Number(o.total_price) > 0)
+      .reduce((acc, o) => {
+        acc.ventas += Number(o.total_price) || 0;
+        acc.costos += Number(o.estimated_cost) || 0;
+        return acc;
+      }, { ventas: 0, costos: 0 });
+    const margenBrutoRealPct = totalVentasConCosto.ventas > 0
+      ? Math.round(((totalVentasConCosto.ventas - totalVentasConCosto.costos) / totalVentasConCosto.ventas) * 1000) / 10
+      : null;
+
+    const fixedMonthlyCosts = Number(settings.fixed_monthly_costs) || 0;
+    const contribMarginRatio = (margenBrutoRealPct && margenBrutoRealPct > 0) ? (margenBrutoRealPct / 100) : 0.40;
+    const puntoEquilibrioMensual = fixedMonthlyCosts > 0 ? Math.round(fixedMonthlyCosts / contribMarginRatio) : 0;
+    const coberturaEquilibrioPct = (!isAllTime && puntoEquilibrioMensual > 0)
+      ? Math.round((ticketPeriod.facturacionTotalPedidos / puntoEquilibrioMensual) * 1000) / 10
+      : null;
+
+    const motivosRechazo = Object.values(motivosMap)
+      .map(m => ({ ...m, amount: Math.round(m.amount) }))
+      .sort((a, b) => b.count - a.count);
+
+    res.json({
+      period: {
+        selectedMonth,
+        currentMonth,
+        isAllTime,
+        availableMonths
+      },
+      resumenComercial: {
+        totalConsultas,
+        totalAceptados,
+        totalRechazados,
+        totalPendientes,
+        tasaAceptacionGlobal,
+        tasaSobreDecididosGlobal,
+        pipelineAbiertoCantidad,
+        pipelineAbiertoMonto: Math.round(pipelineAbiertoMonto),
+        motivosRechazo
+      },
+      canales: channelStats,
+      productosMasVendidos: topProducts,
+      ticket: {
+        ...ticketPeriod,
+        ticketPromedioHistorico: ticketAllTime.ticketPromedio,
+        cantidadPedidosHistorico: ticketAllTime.cantidadPedidosAprobados
+      },
+      caja: {
+        ...cashflowPeriod,
+        mesAnterior: prevMonthSummary,
+        tendenciaMensual
+      },
+      operacion: {
+        entregadosCount: deliveredOrders.length,
+        entregasATiempo,
+        entregasConDemora,
+        tasaCumplimientoEntregas,
+        diasPromedioProduccion,
+        pedidosAtrasadosActuales,
+        margenBrutoRealPct,
+        fixedMonthlyCosts: Math.round(fixedMonthlyCosts),
+        puntoEquilibrioMensual,
+        coberturaEquilibrioPct
+      },
+      clientes: {
+        clientesUnicos: allClients.length,
+        clientesRecurrentes,
+        tasaRecurrencia,
+        topClientes
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
 // 7. COTIZADOR Y PRESUPUESTOS (QUOTES)
 // ==========================================
 app.get('/api/quotes', async (req, res) => {
@@ -2919,7 +3401,8 @@ app.post('/api/quotes', async (req, res) => {
       status,
       details,
       notes,
-      rejection_reason
+      rejection_reason,
+      contact_channel
     } = req.body;
 
     const finalNumber = quote_number || `COT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
@@ -2934,8 +3417,8 @@ app.post('/api/quotes', async (req, res) => {
     }
 
     const result = await runQuery(
-      `INSERT INTO quotes (quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, rejection_reason, rejected_at, approved_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      `INSERT INTO quotes (quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, rejection_reason, rejected_at, approved_at, contact_channel, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
       [
         finalNumber,
         client_name,
@@ -2958,7 +3441,8 @@ app.post('/api/quotes', async (req, res) => {
         notes || '',
         rejection_reason || null,
         rejectedAt,
-        approvedAt
+        approvedAt,
+        String(contact_channel || '').trim()
       ]
     );
 
@@ -2995,12 +3479,13 @@ app.put('/api/quotes/:id', async (req, res) => {
       status,
       details,
       notes,
-      rejection_reason
+      rejection_reason,
+      contact_channel
     } = req.body;
 
     await runQuery(
       `UPDATE quotes 
-       SET client_name=?, client_phone=?, client_address=?, project_title=?, date=?, valid_until=?, materials_cost=?, hardware_cost=?, labor_cost=?, overhead_cost=?, total_cost=?, markup_percent=?, subtotal=?, discount_amount=?, final_price=?, status=?, details=?, notes=?, rejection_reason=?
+       SET client_name=?, client_phone=?, client_address=?, project_title=?, date=?, valid_until=?, materials_cost=?, hardware_cost=?, labor_cost=?, overhead_cost=?, total_cost=?, markup_percent=?, subtotal=?, discount_amount=?, final_price=?, status=?, details=?, notes=?, rejection_reason=?, contact_channel=?
        WHERE id = ?`,
       [
         client_name,
@@ -3022,6 +3507,7 @@ app.put('/api/quotes/:id', async (req, res) => {
         JSON.stringify(details || {}),
         notes || '',
         rejection_reason || null,
+        String(contact_channel || '').trim(),
         id
       ]
     );
@@ -3089,8 +3575,8 @@ app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
 
     // Crear pedido
     const orderResult = await runQuery(
-      `INSERT INTO orders (order_number, client_name, client_phone, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'confirmado', 'normal', ?, ?, ?, ?, date('now'), ?, ?, 1, ?, ?, ?, datetime('now'), datetime('now'))`,
+      `INSERT INTO orders (order_number, client_name, client_phone, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, contact_channel, source_quote_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'confirmado', 'normal', ?, ?, ?, ?, date('now'), ?, ?, 1, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
       [
         orderNumber,
         quote.client_name,
@@ -3105,7 +3591,9 @@ app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
         `Generado automáticamente desde presupuesto formal ${quote.quote_number}.\n${quote.notes || ''}`,
         JSON.stringify(details.items || [{ name: quote.project_title, qty: 1 }]),
         JSON.stringify(details.cutlist || []),
-        JSON.stringify([])
+        JSON.stringify([]),
+        String(quote.contact_channel || '').trim(),
+        quote.id
       ]
     );
 

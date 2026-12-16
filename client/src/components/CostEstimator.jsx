@@ -26,7 +26,7 @@ import {
   RotateCcw,
   Pencil
 } from 'lucide-react';
-import { formatCurrency, formatDate, QUOTE_STATUSES, REJECTION_REASONS } from '../utils/formatters';
+import { formatCurrency, formatDate, QUOTE_STATUSES, REJECTION_REASONS, CONTACT_CHANNELS, getContactChannelLabel } from '../utils/formatters';
 import { api } from '../services/api';
 
 export default function CostEstimator({ 
@@ -52,6 +52,7 @@ export default function CostEstimator({
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
   const [clientAddress, setClientAddress] = useState('');
+  const [contactChannel, setContactChannel] = useState('');
   const [projectTitle, setProjectTitle] = useState('');
   const [validDays, setValidDays] = useState(15);
   const [notes, setNotes] = useState('');
@@ -314,6 +315,7 @@ export default function CostEstimator({
         final_price: finalPrice,
         status: status,
         rejection_reason: rejectionReason,
+        contact_channel: contactChannel,
         details: {
           sheetItems,
           edgeItems,
@@ -366,6 +368,8 @@ export default function CostEstimator({
         delivery_date_promised: new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10),
         notes: `Generado desde Presupuesto ${savedQuote.quote_number}.\n${notes}`,
         installation_required: installHours > 0 ? 1 : 0,
+        contact_channel: contactChannel,
+        source_quote_id: savedQuote.id,
         items: [{ name: projectTitle, qty: 1 }],
         cutlist: []
       });
@@ -464,6 +468,7 @@ export default function CostEstimator({
     setClientName(quote.client_name || '');
     setClientPhone(quote.client_phone || '');
     setClientAddress(quote.client_address || '');
+    setContactChannel(quote.contact_channel || '');
     setProjectTitle(quote.project_title || '');
     setNotes(quote.notes || '');
     setMarkupPercent(Number(quote.markup_percent) || 45);
@@ -708,7 +713,20 @@ export default function CostEstimator({
                       className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500"
                     />
                   </div>
-                  <div className="sm:col-span-2">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Canal de Contacto</label>
+                    <select
+                      value={contactChannel}
+                      onChange={(e) => setContactChannel(e.target.value)}
+                      className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 bg-white font-semibold"
+                    >
+                      <option value="">Seleccionar canal...</option>
+                      {CONTACT_CHANNELS.map(ch => (
+                        <option key={ch.id} value={ch.id}>{ch.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Proyecto / Mueble a Cotizar</label>
                     <input
                       type="text"
@@ -1699,6 +1717,11 @@ export default function CostEstimator({
                             <span className="font-bold text-slate-900 block">{q.client_name}</span>
                             {q.client_phone && (
                               <span className="text-[11px] text-slate-400 block">{q.client_phone}</span>
+                            )}
+                            {q.contact_channel && (
+                              <span className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                                {getContactChannelLabel(q.contact_channel)}
+                              </span>
                             )}
                           </td>
                           <td className="py-3 px-4 font-semibold text-slate-800 max-w-xs truncate" title={q.project_title}>

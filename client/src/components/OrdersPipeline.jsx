@@ -34,7 +34,7 @@ import {
   X,
   RotateCcw
 } from 'lucide-react';
-import { formatCurrency, formatDate, ORDER_STATUSES, REJECTION_REASONS, PAYMENT_METHODS, getDeliveryUrgency } from '../utils/formatters';
+import { formatCurrency, formatDate, ORDER_STATUSES, REJECTION_REASONS, PAYMENT_METHODS, getDeliveryUrgency, getContactChannelLabel } from '../utils/formatters';
 import { api } from '../services/api';
 import WhatsAppModal from './WhatsAppModal';
 
@@ -938,7 +938,15 @@ export default function OrdersPipeline({
                 
                 {/* Datos del Cliente */}
                 <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-2">
-                  <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Datos del Cliente</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Datos del Cliente</h3>
+                    {selectedOrder.contact_channel && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                        <Tag className="w-2.5 h-2.5" />
+                        {getContactChannelLabel(selectedOrder.contact_channel)}
+                      </span>
+                    )}
+                  </div>
                   <div className="text-sm font-bold text-slate-800">{selectedOrder.client_name}</div>
                   {selectedOrder.client_phone && (
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">

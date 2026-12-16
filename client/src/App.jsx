@@ -6,6 +6,7 @@ import Catalog from './components/Catalog';
 import CostEstimator from './components/CostEstimator';
 import CashFlow from './components/CashFlow';
 import FinancialPosition from './components/FinancialPosition';
+import BusinessIndicators from './components/BusinessIndicators';
 import MaterialsSettings from './components/MaterialsSettings';
 import PurchasesPlanner from './components/PurchasesPlanner';
 import OverheadCalculator from './components/OverheadCalculator';
@@ -248,6 +249,13 @@ export default function App() {
             setActiveTab={setActiveTab}
             onNewOrder={() => handleOpenNewOrder()}
             onNewTransaction={handleOpenNewTransaction}
+            settings={settings}
+          />
+        )}
+
+        {/* Tab: Indicadores del Negocio */}
+        {activeTab === 'indicators' && (
+          <BusinessIndicators
             settings={settings}
           />
         )}

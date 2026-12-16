@@ -116,6 +116,12 @@ export const api = {
   // Posición Económica y Financiera
   getFinancialPosition: () => request('/financial-position'),
 
+  // Indicadores del Negocio (BI & Métricas Comerciales)
+  getBusinessIndicators: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return request(`/business-indicators${query ? `?${query}` : ''}`);
+  },
+
   // Cotizador y Presupuestos
   getQuotes: () => request('/quotes'),
   getQuotesStats: () => request('/quotes/stats'),

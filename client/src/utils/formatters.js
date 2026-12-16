@@ -200,6 +200,25 @@ export const PAYMENT_METHODS = {
   otro: 'Otro Medio'
 };
 
+export const CONTACT_CHANNELS = [
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'whatsapp', label: 'WhatsApp Directo' },
+  { id: 'recomendacion', label: 'Recomendación / Boca en boca' },
+  { id: 'facebook', label: 'Facebook / Marketplace' },
+  { id: 'mercadolibre', label: 'Mercado Libre' },
+  { id: 'google', label: 'Google / Maps' },
+  { id: 'web', label: 'Sitio Web' },
+  { id: 'cliente_recurrente', label: 'Cliente Recurrente' },
+  { id: 'local_taller', label: 'Visita al Taller / Local' },
+  { id: 'otro', label: 'Otro' }
+];
+
+export function getContactChannelLabel(channelId) {
+  if (!channelId) return 'Sin especificar';
+  const found = CONTACT_CHANNELS.find(c => c.id === channelId);
+  return found ? found.label : channelId;
+}
+
 export const QUOTE_STATUSES = {
   borrador: {
     id: 'borrador',

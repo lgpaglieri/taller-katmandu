@@ -304,6 +304,17 @@ async function initDatabase() {
     await runQuery(`ALTER TABLE orders ADD COLUMN cut_layout TEXT`);
   } catch (e) {}
 
+  // Migraciones automáticas seguras para canal de contacto y vínculo presupuesto -> pedido
+  try {
+    await runQuery(`ALTER TABLE orders ADD COLUMN contact_channel TEXT DEFAULT ''`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE orders ADD COLUMN source_quote_id INTEGER`);
+  } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE quotes ADD COLUMN contact_channel TEXT DEFAULT ''`);
+  } catch (e) {}
+
   await seedInitialData();
 }
 
