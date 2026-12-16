@@ -235,6 +235,7 @@ export default function TransactionModal({
                   <option value="flete_traslado">Flete y Traslados de Muebles</option>
                   <option value="mantenimiento">Mantenimiento y Afilado de Hojas</option>
                   <option value="retiro_ganancias">Retiro de Ganancias del Titular</option>
+                  <option value="devolucion_sena">Devolución de Seña a Cliente</option>
                   <option value="otros_gastos">Otros Gastos Varios</option>
                   <option value="ajuste_saldo">Ajuste / Arqueo de Saldo</option>
                 </>

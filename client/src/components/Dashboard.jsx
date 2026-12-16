@@ -70,21 +70,28 @@ export default function Dashboard({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               onClick={() => onNewOrder()}
-              className="bg-[#6d4023] hover:bg-[#855130] text-white font-semibold px-4 py-2.5 rounded-xl shadow-md transition-all flex items-center gap-2 text-sm cursor-pointer border border-[#c49e83]/30"
+              className="bg-[#8c4416] hover:bg-[#a8561e] text-white font-bold px-4 py-2.5 rounded-xl shadow-md transition-all flex items-center gap-2 text-sm cursor-pointer border border-[#e0ae7f]/45"
             >
               <PlusCircle className="w-4 h-4" />
               Nuevo Pedido
             </button>
             <button
+              onClick={() => setActiveTab('estimator')}
+              className="bg-[#262019] hover:bg-[#3a3026] text-white font-bold px-4 py-2.5 rounded-xl shadow-md transition-all flex items-center gap-2 text-sm cursor-pointer border border-[#e0ae7f]/45"
+            >
+              <Calculator className="w-4 h-4 text-[#f0b984]" />
+              Cotizador
+            </button>
+            <button
               onClick={() => onNewTransaction('ingreso')}
-              className="bg-[#3a4537] hover:bg-[#4d5d49] text-white font-semibold px-4 py-2.5 rounded-xl shadow-md transition-all flex items-center gap-2 text-sm cursor-pointer border border-[#bcbcba]/30"
+              className="bg-[#1f6f4a] hover:bg-[#27895c] text-white font-bold px-4 py-2.5 rounded-xl shadow-md transition-all flex items-center gap-2 text-sm cursor-pointer border border-[#74c49c]/40"
             >
               <ArrowDownLeft className="w-4 h-4" />
               Registrar Cobro
             </button>
             <button
               onClick={() => onNewTransaction('egreso')}
-              className="bg-[#496566] hover:bg-[#597a7b] text-white font-semibold px-4 py-2.5 rounded-xl shadow-md transition-all flex items-center gap-2 text-sm cursor-pointer border border-[#bcbcba]/30"
+              className="bg-[#28656c] hover:bg-[#368088] text-white font-bold px-4 py-2.5 rounded-xl shadow-md transition-all flex items-center gap-2 text-sm cursor-pointer border border-[#7eb8bf]/40"
             >
               <ArrowUpRight className="w-4 h-4" />
               Registrar Gasto

@@ -31,9 +31,10 @@ import {
   FolderArchive,
   MessageSquare,
   FileCheck,
-  X
+  X,
+  RotateCcw
 } from 'lucide-react';
-import { formatCurrency, formatDate, ORDER_STATUSES, REJECTION_REASONS, getDeliveryUrgency } from '../utils/formatters';
+import { formatCurrency, formatDate, ORDER_STATUSES, REJECTION_REASONS, PAYMENT_METHODS, getDeliveryUrgency } from '../utils/formatters';
 import { api } from '../services/api';
 import WhatsAppModal from './WhatsAppModal';
 
@@ -220,16 +221,71 @@ export default function OrdersPipeline({
     }
   };
 
-  // Eliminar Pedido
-  const handleDeleteOrder = async (orderId) => {
-    if (window.confirm('¿Seguro que deseas eliminar este pedido?')) {
-      try {
-        await api.deleteOrder(orderId);
-        setSelectedOrder(null);
-        onRefresh();
-      } catch (err) {
-        alert('Error al eliminar: ' + err.message);
+  // Modal Eliminar Pedido con opción de Devolver Seña
+  const [deleteOrderModal, setDeleteOrderModal] = useState({
+    isOpen: false,
+    order: null,
+    refundDeposit: false,
+    refundAmount: '',
+    refundMethod: 'transferencia',
+    refundDate: new Date().toISOString().slice(0, 10),
+    refundNotes: ''
+  });
+  const [isDeletingOrder, setIsDeletingOrder] = useState(false);
+
+  // Abrir Modal Confirmar Eliminación de Pedido
+  const handleDeleteOrder = (orderOrId) => {
+    const targetOrder = typeof orderOrId === 'object'
+      ? orderOrId
+      : (selectedOrder?.id === orderOrId ? selectedOrder : orders.find(o => o.id === orderOrId));
+    if (!targetOrder) return;
+
+    const deposit = Number(targetOrder.deposit_paid) || 0;
+    setDeleteOrderModal({
+      isOpen: true,
+      order: targetOrder,
+      refundDeposit: deposit > 0,
+      refundAmount: deposit > 0 ? String(deposit) : '',
+      refundMethod: 'transferencia',
+      refundDate: new Date().toISOString().slice(0, 10),
+      refundNotes: deposit > 0
+        ? `Devolución de seña por eliminación de Pedido ${targetOrder.order_number} (${targetOrder.client_name})`
+        : ''
+    });
+  };
+
+  // Confirmar eliminación (con o sin devolución de seña en Caja)
+  const handleConfirmDeleteOrder = async (e) => {
+    e.preventDefault();
+    if (!deleteOrderModal.order) return;
+
+    if (deleteOrderModal.refundDeposit) {
+      const amt = Number(deleteOrderModal.refundAmount) || 0;
+      if (amt <= 0) {
+        alert('Ingresá un monto de devolución válido mayor a 0, o desmarcá la opción de devolver la seña.');
+        return;
       }
+    }
+
+    try {
+      setIsDeletingOrder(true);
+      const res = await api.deleteOrderWithOptions(deleteOrderModal.order.id, {
+        refund_deposit: deleteOrderModal.refundDeposit,
+        refund_amount: deleteOrderModal.refundDeposit ? Number(deleteOrderModal.refundAmount) : 0,
+        refund_payment_method: deleteOrderModal.refundMethod,
+        refund_date: deleteOrderModal.refundDate,
+        refund_notes: deleteOrderModal.refundNotes
+      });
+      setDeleteOrderModal(prev => ({ ...prev, isOpen: false, order: null }));
+      setSelectedOrder(null);
+      onRefresh();
+      if (res?.refunded) {
+        alert(`Pedido eliminado y devolución de seña (${formatCurrency(res.refundAmount, currency)}) registrada como egreso en Caja.`);
+      }
+    } catch (err) {
+      alert('Error al eliminar el pedido: ' + err.message);
+    } finally {
+      setIsDeletingOrder(false);
     }
   };
 
@@ -1283,6 +1339,153 @@ export default function OrdersPipeline({
                 Confirmar No Aprobado
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CONFIRMAR ELIMINACIÓN DE PEDIDO CON OPCIÓN DE DEVOLVER SEÑA */}
+      {deleteOrderModal.isOpen && deleteOrderModal.order && (
+        <div className="fixed inset-0 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center z-50 p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-md w-full border border-rose-200 dark:border-rose-900/60 overflow-hidden">
+            <div className="bg-rose-700 text-white p-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trash2 className="w-5 h-5" />
+                <div>
+                  <h3 className="text-sm font-black">Eliminar Pedido</h3>
+                  <p className="text-[11px] text-rose-100">
+                    {deleteOrderModal.order.order_number} • {deleteOrderModal.order.client_name}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteOrderModal(prev => ({ ...prev, isOpen: false }))}
+                className="text-rose-200 hover:text-white p-1 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmDeleteOrder} className="p-5 space-y-4">
+              <div className="bg-slate-50 dark:bg-slate-800/70 p-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+                <p className="font-bold text-slate-800 dark:text-slate-100">{deleteOrderModal.order.title}</p>
+                <div className="flex items-center justify-between text-slate-600 dark:text-slate-300 pt-1">
+                  <span>Precio Total: <b>{formatCurrency(deleteOrderModal.order.total_price || 0, currency)}</b></span>
+                  <span>
+                    Seña Cobrada:{' '}
+                    <b className={Number(deleteOrderModal.order.deposit_paid) > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400'}>
+                      {formatCurrency(deleteOrderModal.order.deposit_paid || 0, currency)}
+                    </b>
+                  </span>
+                </div>
+              </div>
+
+              {Number(deleteOrderModal.order.deposit_paid) > 0 ? (
+                <div className="space-y-3 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={deleteOrderModal.refundDeposit}
+                      onChange={(e) => setDeleteOrderModal(prev => ({ ...prev, refundDeposit: e.target.checked }))}
+                      className="w-4 h-4 mt-0.5 accent-[#8c4416] cursor-pointer"
+                    />
+                    <div className="text-xs">
+                      <span className="font-black text-slate-900 dark:text-slate-100 flex items-center gap-1">
+                        <RotateCcw className="w-3.5 h-3.5 text-amber-700" />
+                        Devolver la seña al cliente (registrar egreso en Caja)
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                        Si destildás esta opción, el pedido se elimina sin descontar dinero de la caja.
+                      </span>
+                    </div>
+                  </label>
+
+                  {deleteOrderModal.refundDeposit && (
+                    <div className="space-y-3 pt-2 border-t border-amber-200/80 dark:border-amber-800">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Monto a Devolver ({currency})
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            step="any"
+                            required
+                            value={deleteOrderModal.refundAmount}
+                            onChange={(e) => setDeleteOrderModal(prev => ({ ...prev, refundAmount: e.target.value }))}
+                            className="w-full text-sm font-black font-mono p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-rose-700"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Fecha Devolución
+                          </label>
+                          <input
+                            type="date"
+                            required
+                            value={deleteOrderModal.refundDate}
+                            onChange={(e) => setDeleteOrderModal(prev => ({ ...prev, refundDate: e.target.value }))}
+                            className="w-full text-xs font-semibold p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Medio de Pago de la Devolución
+                        </label>
+                        <select
+                          value={deleteOrderModal.refundMethod}
+                          onChange={(e) => setDeleteOrderModal(prev => ({ ...prev, refundMethod: e.target.value }))}
+                          className="w-full text-xs font-bold p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900"
+                        >
+                          {Object.entries(PAYMENT_METHODS).map(([k, label]) => (
+                            <option key={k} value={k}>{label}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Detalle / Motivo en Caja
+                        </label>
+                        <input
+                          type="text"
+                          value={deleteOrderModal.refundNotes}
+                          onChange={(e) => setDeleteOrderModal(prev => ({ ...prev, refundNotes: e.target.value }))}
+                          className="w-full text-xs p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Este pedido no tiene seña cobrada registrada. ¿Confirmás que deseás eliminarlo permanentemente?
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setDeleteOrderModal(prev => ({ ...prev, isOpen: false }))}
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isDeletingOrder}
+                  className="px-4 py-2 text-xs font-bold bg-rose-700 hover:bg-rose-600 text-white rounded-lg shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {isDeletingOrder
+                    ? 'Eliminando...'
+                    : (deleteOrderModal.refundDeposit ? 'Eliminar y Devolver Seña' : 'Eliminar Pedido')}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

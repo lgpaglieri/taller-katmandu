@@ -187,6 +187,7 @@ export const CATEGORY_LABELS = {
   sueldos_mano_obra: 'Sueldos / Mano de Obra',
   flete_traslado: 'Fletes y Traslados',
   retiro_ganancias: 'Retiro del Dueño',
+  devolucion_sena: 'Devolución de Seña',
   mantenimiento: 'Mantenimiento y Afilado',
   otros_gastos: 'Otros Gastos'
 };

@@ -1275,6 +1275,7 @@ app.post('/api/orders', async (req, res) => {
       priority,
       total_price,
       deposit_paid,
+      deposit_payment_method,
       estimated_cost,
       order_date,
       delivery_date_promised,
@@ -1317,11 +1318,13 @@ app.post('/api/orders', async (req, res) => {
     );
 
     // Si se registró seña al crear el pedido, crear automáticamente el movimiento de ingreso en caja
+    const validPayMethods = new Set(['efectivo', 'transferencia', 'mercadopago', 'cheque', 'otro']);
+    const depositMethod = validPayMethods.has(deposit_payment_method) ? deposit_payment_method : 'transferencia';
     if (deposit > 0) {
       await runQuery(
         `INSERT INTO transactions (type, category, amount, date, payment_method, description, order_id, created_at)
-         VALUES ('ingreso', 'seña_pedido', ?, ?, 'transferencia', ?, ?, datetime('now'))`,
-        [deposit, order_date || new Date().toISOString().slice(0, 10), `Seña inicial por Pedido ${finalOrderNumber} (${client_name})`, result.lastID]
+         VALUES ('ingreso', 'seña_pedido', ?, ?, ?, ?, ?, datetime('now'))`,
+        [deposit, order_date || new Date().toISOString().slice(0, 10), depositMethod, `Seña inicial por Pedido ${finalOrderNumber} (${client_name})`, result.lastID]
       );
     }
 
@@ -1509,6 +1512,68 @@ app.post('/api/orders/:id/upload-blueprint', upload.single('file'), async (req, 
     );
 
     res.json({ success: true, blueprint: newBlueprint, blueprints: currentBlueprints });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Eliminar pedido con opción de registrar devolución de seña en Caja
+app.post('/api/orders/:id/delete', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const order = await getQuery("SELECT * FROM orders WHERE id = ?", [id]);
+    if (!order) return res.status(404).json({ error: 'Pedido no encontrado' });
+
+    const {
+      refund_deposit = false,
+      refund_amount,
+      refund_payment_method = 'transferencia',
+      refund_date,
+      refund_notes
+    } = req.body || {};
+
+    const validMethods = new Set(['efectivo', 'transferencia', 'mercadopago', 'cheque', 'otro']);
+    const method = validMethods.has(refund_payment_method) ? refund_payment_method : 'transferencia';
+    const rawRefund = refund_amount !== undefined && refund_amount !== ''
+      ? Number(refund_amount)
+      : (Number(order.deposit_paid) || 0);
+    const refundAmt = Math.max(0, Number.isFinite(rawRefund) ? rawRefund : 0);
+    const shouldRefund = Boolean(refund_deposit) && refundAmt > 0;
+    const cleanDate = (refund_date && /^\d{4}-\d{2}-\d{2}$/.test(String(refund_date).trim()))
+      ? String(refund_date).trim()
+      : new Date().toISOString().slice(0, 10);
+
+    let refundTxId = null;
+
+    await runQuery("BEGIN TRANSACTION");
+    try {
+      if (shouldRefund) {
+        const desc = String(refund_notes || '').trim() || `Devolución de seña por eliminación de Pedido ${order.order_number} (${order.client_name})`;
+        const txResult = await runQuery(
+          `INSERT INTO transactions (type, category, amount, date, payment_method, description, order_id, created_at)
+           VALUES ('egreso', 'devolucion_sena', ?, ?, ?, ?, NULL, datetime('now'))`,
+          [refundAmt, cleanDate, method, desc]
+        );
+        refundTxId = txResult.lastID;
+      }
+
+      await runQuery("DELETE FROM orders WHERE id = ?", [id]);
+      await runQuery("COMMIT");
+    } catch (txErr) {
+      await runQuery("ROLLBACK");
+      throw txErr;
+    }
+
+    const refundTx = refundTxId
+      ? await getQuery("SELECT * FROM transactions WHERE id = ?", [refundTxId])
+      : null;
+
+    res.json({
+      success: true,
+      refunded: shouldRefund,
+      refundAmount: shouldRefund ? refundAmt : 0,
+      refundTransaction: refundTx
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

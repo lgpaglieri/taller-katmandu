@@ -85,6 +85,7 @@ export const api = {
   updateOrderStatus: (id, status) => request(`/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   saveOrderCutLayout: (id, cut_layout) => request(`/orders/${id}/cut-layout`, { method: 'PATCH', body: JSON.stringify({ cut_layout }) }),
   deleteOrder: (id) => request(`/orders/${id}`, { method: 'DELETE' }),
+  deleteOrderWithOptions: (id, data) => request(`/orders/${id}/delete`, { method: 'POST', body: JSON.stringify(data || {}) }),
   addOrderPayment: (id, data) => request(`/orders/${id}/add-payment`, { method: 'POST', body: JSON.stringify(data) }),
   uploadOrderBlueprint: (id, file) => {
     const formData = new FormData();

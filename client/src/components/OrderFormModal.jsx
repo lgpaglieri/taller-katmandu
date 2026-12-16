@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { Hammer, X, Calendar, DollarSign, User, MapPin } from 'lucide-react';
-import { formatCurrency, ORDER_STATUSES } from '../utils/formatters';
+import React, { useState } from 'react';
+import { Hammer, X, Calendar, DollarSign, User, MapPin, CreditCard } from 'lucide-react';
+import { formatCurrency, ORDER_STATUSES, PAYMENT_METHODS } from '../utils/formatters';
 import { api } from '../services/api';
 
 export default function OrderFormModal({ 
@@ -19,12 +19,13 @@ export default function OrderFormModal({
     client_phone: order?.client_phone || '',
     client_email: order?.client_email || '',
     client_address: order?.client_address || '',
-    title: order?.title || (initialProduct ? initialProduct.name : 'Mueble a Medida'),
+    title: order?.title || (initialProduct ? initialProduct.name : ''),
     status: order?.status || 'confirmado',
     priority: order?.priority || 'normal',
-    total_price: order?.total_price || (initialProduct ? initialProduct.sale_price : 180000),
-    deposit_paid: order?.deposit_paid || (initialProduct ? Math.round(initialProduct.sale_price * 0.5) : 90000),
-    estimated_cost: order?.estimated_cost || (initialProduct ? initialProduct.base_cost : 90000),
+    total_price: order?.total_price ?? (initialProduct ? initialProduct.sale_price : 0),
+    deposit_paid: order?.deposit_paid ?? (initialProduct ? Math.round(initialProduct.sale_price * 0.5) : 0),
+    deposit_payment_method: 'transferencia',
+    estimated_cost: order?.estimated_cost ?? (initialProduct ? initialProduct.base_cost : 0),
     delivery_date_promised: order?.delivery_date_promised || new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10),
     notes: order?.notes || (initialProduct ? initialProduct.description : ''),
     installation_required: order?.installation_required ? 1 : 0,
@@ -217,15 +218,30 @@ export default function OrderFormModal({
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs pt-1">
-              <span className="text-slate-500">
-                {!isEditing && formData.deposit_paid > 0 && (
-                  <span className="text-emerald-700 font-semibold">
-                    ✓ La seña de {formatCurrency(formData.deposit_paid, currency)} se registrará automáticamente como ingreso en caja.
-                  </span>
-                )}
-              </span>
-            </div>
+            {!isEditing && Number(formData.deposit_paid) > 0 && (
+              <div className="pt-2 border-t border-amber-200/80 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
+                      <CreditCard className="w-3.5 h-3.5 text-emerald-700" />
+                      Medio de Pago de la Seña
+                    </label>
+                    <select
+                      value={formData.deposit_payment_method}
+                      onChange={(e) => setFormData({ ...formData, deposit_payment_method: e.target.value })}
+                      className="w-full text-xs p-2 border border-emerald-300 rounded-lg bg-white font-bold text-slate-800"
+                    >
+                      {Object.entries(PAYMENT_METHODS).map(([k, label]) => (
+                        <option key={k} value={k}>{label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="text-xs text-emerald-800 font-semibold bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                    ✓ La seña de <b>{formatCurrency(formData.deposit_paid, currency)}</b> ingresará automáticamente en <b>{PAYMENT_METHODS[formData.deposit_payment_method] || formData.deposit_payment_method}</b>.
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Fecha de Entrega & Checkbox Instalación */}
