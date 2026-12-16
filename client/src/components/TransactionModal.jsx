@@ -221,6 +221,7 @@ export default function TransactionModal({
                   <option value="saldo_pedido">Saldo Final contra Entrega</option>
                   <option value="venta_stock">Venta Directa de Mueble / Tablas</option>
                   <option value="otros_ingresos">Otros Ingresos del Taller</option>
+                  <option value="ajuste_saldo">Ajuste / Arqueo de Saldo</option>
                 </>
               ) : (
                 <>
@@ -235,6 +236,7 @@ export default function TransactionModal({
                   <option value="mantenimiento">Mantenimiento y Afilado de Hojas</option>
                   <option value="retiro_ganancias">Retiro de Ganancias del Titular</option>
                   <option value="otros_gastos">Otros Gastos Varios</option>
+                  <option value="ajuste_saldo">Ajuste / Arqueo de Saldo</option>
                 </>
               )}
             </select>

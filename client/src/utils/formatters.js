@@ -176,6 +176,7 @@ export const CATEGORY_LABELS = {
   saldo_pedido: 'Cobro de Saldo',
   venta_stock: 'Venta de Stock / Tablas',
   otros_ingresos: 'Otros Ingresos',
+  ajuste_saldo: 'Ajuste / Arqueo de Saldo',
   // Egresos
   maderas_placas: 'Maderas y Placas',
   herrajes: 'Herrajes e Insumos',

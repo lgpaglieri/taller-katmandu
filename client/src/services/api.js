@@ -98,6 +98,7 @@ export const api = {
     return request(`/transactions${query ? `?${query}` : ''}`);
   },
   createTransaction: (data) => request('/transactions', { method: 'POST', body: JSON.stringify(data) }),
+  adjustCashBalance: (data) => request('/transactions/adjust-balance', { method: 'POST', body: JSON.stringify(data) }),
   updateTransaction: (id, data) => request(`/transactions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteTransaction: (id) => request(`/transactions/${id}`, { method: 'DELETE' }),
 

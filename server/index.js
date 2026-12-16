@@ -1561,6 +1561,68 @@ app.get('/api/transactions', async (req, res) => {
   }
 });
 
+app.post('/api/transactions/adjust-balance', async (req, res) => {
+  try {
+    const { payment_method, target_balance, date, reason } = req.body || {};
+    const validMethods = new Set(['efectivo', 'transferencia', 'mercadopago', 'cheque', 'otro']);
+    const method = validMethods.has(payment_method) ? payment_method : null;
+    if (!method) {
+      return res.status(400).json({ error: 'Seleccioná una caja o medio de pago válido.' });
+    }
+    if (target_balance === undefined || target_balance === null || target_balance === '' || !Number.isFinite(Number(target_balance))) {
+      return res.status(400).json({ error: 'Ingresá un nuevo saldo real válido.' });
+    }
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) {
+      return res.status(400).json({ error: 'Debés indicar el motivo del ajuste de saldo.' });
+    }
+
+    const row = await getQuery(
+      `SELECT COALESCE(SUM(CASE WHEN type = 'ingreso' THEN amount ELSE -amount END), 0) AS current_balance
+       FROM transactions
+       WHERE payment_method = ?`,
+      [method]
+    );
+    const currentBalance = Number(row?.current_balance) || 0;
+    const desiredBalance = Math.round(Number(target_balance) * 100) / 100;
+    const diff = Math.round((desiredBalance - currentBalance) * 100) / 100;
+
+    if (Math.abs(diff) < 0.01) {
+      return res.status(400).json({ error: 'El nuevo saldo coincide con el saldo actual de esta caja. No hay diferencia para ajustar.' });
+    }
+
+    const txType = diff > 0 ? 'ingreso' : 'egreso';
+    const txAmount = Math.abs(diff);
+    const txDate = (date && /^\d{4}-\d{2}-\d{2}$/.test(String(date).trim()))
+      ? String(date).trim()
+      : new Date().toISOString().slice(0, 10);
+
+    const fmt = (n) => `$ ${Math.round(n).toLocaleString('es-AR')}`;
+    const description = `Ajuste de saldo (${fmt(currentBalance)} → ${fmt(desiredBalance)}) · Motivo: ${cleanReason}`;
+
+    const result = await runQuery(
+      `INSERT INTO transactions (type, category, amount, date, payment_method, description, order_id, created_at)
+       VALUES (?, 'ajuste_saldo', ?, ?, ?, ?, NULL, datetime('now'))`,
+      [txType, txAmount, txDate, method, description]
+    );
+
+    const created = await getQuery(
+      "SELECT t.*, o.order_number, o.client_name FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE t.id = ?",
+      [result.lastID]
+    );
+
+    res.status(201).json({
+      success: true,
+      previousBalance: currentBalance,
+      newBalance: desiredBalance,
+      difference: diff,
+      transaction: created
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/transactions', async (req, res) => {
   try {
     const { type, category, amount, date, payment_method, description, order_id } = req.body;
