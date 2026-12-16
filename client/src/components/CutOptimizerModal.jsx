@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   Maximize2, 
   RotateCw, 
@@ -13,7 +13,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Lock,
-  Unlock
+  Unlock,
+  Move,
+  Magnet,
+  RotateCcw
 } from 'lucide-react';
 import { optimizeCutlist } from '../utils/cutOptimizer';
 import { escapeHtml } from '../utils/formatters';
@@ -40,25 +43,103 @@ export default function CutOptimizerModal({
   const [tableTab, setTableTab] = useState('all'); // 'all' | 'sheet'
   const [selectedMaterialFilter, setSelectedMaterialFilter] = useState('all'); // 'all' o nombre de melamina
 
+  // Estado de edición interactiva 2D (arrastrar / rotar / acomodar piezas en el croquis)
+  const svgRef = useRef(null);
+  const [manualPlacements, setManualPlacements] = useState({});
+  const [selectedPieceId, setSelectedPieceId] = useState(null);
+  const [dragState, setDragState] = useState(null);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+
+  const numericSheetW = Number(sheetWidth) || 2750;
+  const numericSheetH = Number(sheetHeight) || 1830;
+  const numericKerf = Number(kerf) || 4;
+  const numericTrim = Number(trimMargin) || 10;
+
   // Ejecutar optimización multi-estrategia y multi-material
   const result = useMemo(() => {
     return optimizeCutlist({
-      sheetWidth: Number(sheetWidth) || 2750,
-      sheetHeight: Number(sheetHeight) || 1830,
-      kerf: Number(kerf) || 4,
-      trimMargin: Number(trimMargin) || 10,
+      sheetWidth: numericSheetW,
+      sheetHeight: numericSheetH,
+      kerf: numericKerf,
+      trimMargin: numericTrim,
       allowRotation,
       rotationOverrides,
       pieces: cutlist
     });
-  }, [sheetWidth, sheetHeight, kerf, trimMargin, allowRotation, rotationOverrides, cutlist]);
+  }, [numericSheetW, numericSheetH, numericKerf, numericTrim, allowRotation, rotationOverrides, cutlist]);
+
+  // Si cambian los parámetros base o el despiece, reiniciar acomodos manuales
+  useEffect(() => {
+    setManualPlacements({});
+    setSelectedPieceId(null);
+    setDragState(null);
+  }, [result]);
+
+  // Aplicar posiciones/rotaciones manuales sobre las placas optimizadas
+  const effectiveSheets = useMemo(() => {
+    if (!result.sheets || result.sheets.length === 0) return [];
+    const hasManual = Object.keys(manualPlacements).length > 0;
+    if (!hasManual) {
+      return result.sheets.map(s => ({ ...s, hasManualChanges: false }));
+    }
+
+    const cloned = result.sheets.map(s => ({
+      ...s,
+      placedPieces: [],
+      freeRects: s.freeRects || [],
+      hasManualChanges: false
+    }));
+    const byIndex = new Map(cloned.map(s => [s.index, s]));
+
+    result.sheets.forEach(origSheet => {
+      origSheet.placedPieces.forEach(p => {
+        const ov = manualPlacements[p.id];
+        const targetIdx = ov?.sheetIndex ?? origSheet.index;
+        const targetSheet = byIndex.get(targetIdx) || byIndex.get(origSheet.index);
+        if (!targetSheet) return;
+
+        if (ov) {
+          targetSheet.hasManualChanges = true;
+          const sourceSheet = byIndex.get(origSheet.index);
+          if (sourceSheet && sourceSheet.index !== targetSheet.index) {
+            sourceSheet.hasManualChanges = true;
+          }
+        }
+
+        targetSheet.placedPieces.push(
+          ov
+            ? {
+                ...p,
+                x: ov.x,
+                y: ov.y,
+                placedWidth: ov.placedWidth,
+                placedHeight: ov.placedHeight,
+                isRotated: ov.isRotated,
+                isManual: true
+              }
+            : { ...p, isManual: false }
+        );
+      });
+    });
+
+    const sheetArea = Math.max(1, numericSheetW * numericSheetH);
+    cloned.forEach(s => {
+      if (s.hasManualChanges) {
+        s.freeRects = [];
+        const usedArea = s.placedPieces.reduce((sum, p) => sum + (p.placedWidth * p.placedHeight), 0);
+        s.usedPercentage = Math.round((usedArea / sheetArea) * 1000) / 10;
+      }
+    });
+
+    return cloned;
+  }, [result.sheets, manualPlacements, numericSheetW, numericSheetH]);
 
   // Placas visibles según el filtro de melamina seleccionado
   const visibleSheets = useMemo(() => {
-    if (!result.sheets || result.sheets.length === 0) return [];
-    if (selectedMaterialFilter === 'all') return result.sheets;
-    return result.sheets.filter(s => s.material === selectedMaterialFilter);
-  }, [result.sheets, selectedMaterialFilter]);
+    if (!effectiveSheets || effectiveSheets.length === 0) return [];
+    if (selectedMaterialFilter === 'all') return effectiveSheets;
+    return effectiveSheets.filter(s => s.material === selectedMaterialFilter);
+  }, [effectiveSheets, selectedMaterialFilter]);
 
   // Asegurar que el índice de placa seleccionada sea válido si cambia el filtro o la cantidad de placas
   useEffect(() => {
@@ -74,7 +155,280 @@ export default function CutOptimizerModal({
     return result.materialGroups.find(g => g.material === selectedMaterialFilter);
   }, [result.materialGroups, selectedMaterialFilter]);
 
-  const currentSheet = visibleSheets[selectedSheetIndex] || visibleSheets[0] || result.sheets[0];
+  const currentSheet = visibleSheets[selectedSheetIndex] || visibleSheets[0] || effectiveSheets[0];
+  const hasManualLayout = Object.keys(manualPlacements).length > 0;
+
+  // Pieza seleccionada actualmente en la placa visible
+  const selectedPiece = useMemo(() => {
+    if (!currentSheet || !selectedPieceId) return null;
+    return currentSheet.placedPieces.find(p => p.id === selectedPieceId) || null;
+  }, [currentSheet, selectedPieceId]);
+
+  // Detectar piezas superpuestas en la placa actual
+  const overlappingPieceIds = useMemo(() => {
+    const ids = new Set();
+    if (!currentSheet?.placedPieces) return ids;
+    const list = currentSheet.placedPieces;
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        const a = list[i];
+        const b = list[j];
+        const overlaps =
+          a.x < b.x + b.placedWidth &&
+          a.x + a.placedWidth > b.x &&
+          a.y < b.y + b.placedHeight &&
+          a.y + a.placedHeight > b.y;
+        if (overlaps) {
+          ids.add(a.id);
+          ids.add(b.id);
+        }
+      }
+    }
+    return ids;
+  }, [currentSheet]);
+
+  // Placas del mismo material que la placa actual (para mover piezas entre placas)
+  const sameMaterialSheets = useMemo(() => {
+    if (!currentSheet) return [];
+    return effectiveSheets.filter(s => s.material === currentSheet.material);
+  }, [effectiveSheets, currentSheet]);
+
+  // Conversión precisa de coordenadas de pantalla (mouse/touch) a milímetros del SVG
+  const clientToSvgCoords = (clientX, clientY) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const pt = svg.createSVGPoint();
+    pt.x = clientX;
+    pt.y = clientY;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return { x: 0, y: 0 };
+    const mapped = pt.matrixTransform(ctm.inverse());
+    return { x: mapped.x, y: mapped.y };
+  };
+
+  // Limita y aplica imán (bordes de refilado + piezas vecinas + espesor de sierra)
+  const computeSnappedPosition = (rawX, rawY, piece, otherPieces) => {
+    const minX = numericTrim;
+    const maxX = Math.max(minX, numericSheetW - numericTrim - piece.placedWidth);
+    const minY = numericTrim;
+    const maxY = Math.max(minY, numericSheetH - numericTrim - piece.placedHeight);
+
+    let x = Math.min(maxX, Math.max(minX, rawX));
+    let y = Math.min(maxY, Math.max(minY, rawY));
+    let guideX = null;
+    let guideY = null;
+
+    if (snapEnabled) {
+      const SNAP_THRESHOLD = 32; // mm
+      const xCandidates = [
+        { pos: minX, guide: minX },
+        { pos: maxX, guide: numericSheetW - numericTrim }
+      ];
+      const yCandidates = [
+        { pos: minY, guide: minY },
+        { pos: maxY, guide: numericSheetH - numericTrim }
+      ];
+
+      otherPieces.forEach(o => {
+        xCandidates.push(
+          { pos: o.x + o.placedWidth + numericKerf, guide: o.x + o.placedWidth + numericKerf },
+          { pos: o.x - numericKerf - piece.placedWidth, guide: o.x - numericKerf },
+          { pos: o.x, guide: o.x },
+          { pos: o.x + o.placedWidth - piece.placedWidth, guide: o.x + o.placedWidth }
+        );
+        yCandidates.push(
+          { pos: o.y + o.placedHeight + numericKerf, guide: o.y + o.placedHeight + numericKerf },
+          { pos: o.y - numericKerf - piece.placedHeight, guide: o.y - numericKerf },
+          { pos: o.y, guide: o.y },
+          { pos: o.y + o.placedHeight - piece.placedHeight, guide: o.y + o.placedHeight }
+        );
+      });
+
+      let bestDx = SNAP_THRESHOLD + 1;
+      xCandidates.forEach(c => {
+        if (c.pos < minX - 0.5 || c.pos > maxX + 0.5) return;
+        const d = Math.abs(x - c.pos);
+        if (d < bestDx) {
+          bestDx = d;
+          x = Math.min(maxX, Math.max(minX, c.pos));
+          guideX = c.guide;
+        }
+      });
+
+      let bestDy = SNAP_THRESHOLD + 1;
+      yCandidates.forEach(c => {
+        if (c.pos < minY - 0.5 || c.pos > maxY + 0.5) return;
+        const d = Math.abs(y - c.pos);
+        if (d < bestDy) {
+          bestDy = d;
+          y = Math.min(maxY, Math.max(minY, c.pos));
+          guideY = c.guide;
+        }
+      });
+    }
+
+    return { x: Math.round(x), y: Math.round(y), guideX, guideY };
+  };
+
+  // Inicio de arrastre de una pieza (mouse o touch)
+  const handlePiecePointerDown = (e, piece) => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {}
+    const pt = clientToSvgCoords(e.clientX, e.clientY);
+    setSelectedPieceId(piece.id);
+    setDragState({
+      pieceId: piece.id,
+      sheetIndex: currentSheet.index,
+      offsetX: pt.x - piece.x,
+      offsetY: pt.y - piece.y,
+      guideX: null,
+      guideY: null
+    });
+  };
+
+  // Movimiento continuo en el SVG
+  const handleSvgPointerMove = (e) => {
+    if (!dragState || !currentSheet) return;
+    const piece = currentSheet.placedPieces.find(p => p.id === dragState.pieceId);
+    if (!piece) return;
+
+    const pt = clientToSvgCoords(e.clientX, e.clientY);
+    const rawX = pt.x - dragState.offsetX;
+    const rawY = pt.y - dragState.offsetY;
+    const others = currentSheet.placedPieces.filter(p => p.id !== piece.id);
+    const snapped = computeSnappedPosition(rawX, rawY, piece, others);
+
+    setManualPlacements(prev => ({
+      ...prev,
+      [piece.id]: {
+        x: snapped.x,
+        y: snapped.y,
+        placedWidth: piece.placedWidth,
+        placedHeight: piece.placedHeight,
+        isRotated: piece.isRotated,
+        sheetIndex: currentSheet.index
+      }
+    }));
+
+    if (dragState.guideX !== snapped.guideX || dragState.guideY !== snapped.guideY) {
+      setDragState(prev => prev ? { ...prev, guideX: snapped.guideX, guideY: snapped.guideY } : null);
+    }
+  };
+
+  const handleSvgPointerUp = () => {
+    if (dragState) {
+      setDragState(null);
+    }
+  };
+
+  // Actualizar posición exacta por coordenadas o flechas
+  const updatePieceManualPosition = (piece, newX, newY) => {
+    if (!currentSheet || !piece) return;
+    const minX = numericTrim;
+    const maxX = Math.max(minX, numericSheetW - numericTrim - piece.placedWidth);
+    const minY = numericTrim;
+    const maxY = Math.max(minY, numericSheetH - numericTrim - piece.placedHeight);
+    const clampedX = Math.round(Math.min(maxX, Math.max(minX, Number(newX) || 0)));
+    const clampedY = Math.round(Math.min(maxY, Math.max(minY, Number(newY) || 0)));
+
+    setManualPlacements(prev => ({
+      ...prev,
+      [piece.id]: {
+        x: clampedX,
+        y: clampedY,
+        placedWidth: piece.placedWidth,
+        placedHeight: piece.placedHeight,
+        isRotated: piece.isRotated,
+        sheetIndex: currentSheet.index
+      }
+    }));
+  };
+
+  // Rotar 90° la pieza seleccionada directamente en el croquis 2D
+  const handleRotateSelectedPiece = (piece = selectedPiece) => {
+    if (!piece || !currentSheet) return;
+    const newW = piece.placedHeight;
+    const newH = piece.placedWidth;
+    const usableW = numericSheetW - numericTrim * 2;
+    const usableH = numericSheetH - numericTrim * 2;
+    if (newW > usableW || newH > usableH) {
+      alert(`La pieza rotada (${newW} × ${newH} mm) supera el área útil de la placa (${usableW} × ${usableH} mm).`);
+      return;
+    }
+    const maxX = Math.max(numericTrim, numericSheetW - numericTrim - newW);
+    const maxY = Math.max(numericTrim, numericSheetH - numericTrim - newH);
+    const clampedX = Math.round(Math.min(maxX, Math.max(numericTrim, piece.x)));
+    const clampedY = Math.round(Math.min(maxY, Math.max(numericTrim, piece.y)));
+
+    setManualPlacements(prev => ({
+      ...prev,
+      [piece.id]: {
+        x: clampedX,
+        y: clampedY,
+        placedWidth: newW,
+        placedHeight: newH,
+        isRotated: !piece.isRotated,
+        sheetIndex: currentSheet.index
+      }
+    }));
+  };
+
+  // Mover pieza seleccionada a otra placa del mismo material
+  const handleMovePieceToSheet = (piece, targetSheetIndex) => {
+    if (!piece || !targetSheetIndex) return;
+    const targetNum = Number(targetSheetIndex);
+    setManualPlacements(prev => ({
+      ...prev,
+      [piece.id]: {
+        x: numericTrim,
+        y: numericTrim,
+        placedWidth: piece.placedWidth,
+        placedHeight: piece.placedHeight,
+        isRotated: piece.isRotated,
+        sheetIndex: targetNum
+      }
+    }));
+    const visIdx = visibleSheets.findIndex(s => s.index === targetNum);
+    if (visIdx >= 0) setSelectedSheetIndex(visIdx);
+  };
+
+  const handleResetManualLayout = () => {
+    setManualPlacements({});
+    setDragState(null);
+  };
+
+  // Atajos de teclado cuando hay una pieza seleccionada (flechas para mover, R para rotar, Esc para deseleccionar)
+  useEffect(() => {
+    if (!selectedPiece) return;
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const step = e.shiftKey ? 1 : 10;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        updatePieceManualPosition(selectedPiece, selectedPiece.x - step, selectedPiece.y);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        updatePieceManualPosition(selectedPiece, selectedPiece.x + step, selectedPiece.y);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        updatePieceManualPosition(selectedPiece, selectedPiece.x, selectedPiece.y - step);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        updatePieceManualPosition(selectedPiece, selectedPiece.x, selectedPiece.y + step);
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        handleRotateSelectedPiece(selectedPiece);
+      } else if (e.key === 'Escape') {
+        setSelectedPieceId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   // Verifica si una pieza particular tiene permitido el giro por veta
   const isPieceRotationAllowed = (origIdx) => {
@@ -638,7 +992,7 @@ export default function CutOptimizerModal({
           {currentSheet && (
             <div className="space-y-2" id="printable-cutting-map">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-bold text-slate-800 dark:text-slate-200">
                     Esquema de Corte - Placa {currentSheet.index} de {result.sheetCount}
                   </span>
@@ -649,29 +1003,152 @@ export default function CutOptimizerModal({
                   <span className="text-[11px] text-slate-400">
                     ({sheetWidth} x {sheetHeight} mm)
                   </span>
-                </div>
-                <div className="flex items-center gap-3 text-[11px]">
-                  {allowRotation && result.rotatedCount > 0 && (
-                    <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
-                      <RotateCw className="w-3 h-3" /> ↻ = girada 90°
+                  {currentSheet.hasManualChanges && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
+                      Acomodado manual
                     </span>
                   )}
-                  <span className="italic">Punteado = refilado {trimMargin} mm</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] no-print">
+                  <button
+                    type="button"
+                    onClick={() => setSnapEnabled(s => !s)}
+                    className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 cursor-pointer border transition-colors ${
+                      snapEnabled
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+                    }`}
+                    title="Imán automático a bordes de placa y piezas vecinas respetando el espesor de sierra"
+                  >
+                    <Magnet className="w-3.5 h-3.5" />
+                    <span>Imán ({numericKerf}mm): {snapEnabled ? 'ON' : 'OFF'}</span>
+                  </button>
+
+                  {hasManualLayout && (
+                    <button
+                      type="button"
+                      onClick={handleResetManualLayout}
+                      className="px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 cursor-pointer bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 transition-colors"
+                      title="Volver a la distribución calculada automáticamente por el optimizador"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Restablecer croquis</span>
+                    </button>
+                  )}
+
+                  <span className="italic hidden md:inline">Punteado = refilado {trimMargin} mm</span>
                 </div>
               </div>
 
+              {/* Barra interactiva de ayuda o controles de la pieza seleccionada */}
+              {selectedPiece ? (
+                <div className="bg-slate-800 text-white px-3 py-2.5 rounded-xl border border-amber-500/40 flex flex-wrap items-center justify-between gap-2.5 text-xs no-print">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/60"
+                      style={{ backgroundColor: PIECE_COLORS[selectedPiece.originalIndex % PIECE_COLORS.length] }}
+                    ></span>
+                    <div className="truncate">
+                      <span className="font-black text-amber-300">{selectedPiece.name}</span>
+                      <span className="text-slate-300 ml-2 font-mono text-[11px]">
+                        {selectedPiece.placedWidth} × {selectedPiece.placedHeight} mm {selectedPiece.isRotated ? '(Rotada 90°)' : ''}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded-lg border border-slate-700">
+                      <span className="text-[10px] font-bold text-slate-400">X:</span>
+                      <input
+                        type="number"
+                        value={Math.round(selectedPiece.x)}
+                        onChange={(e) => updatePieceManualPosition(selectedPiece, e.target.value, selectedPiece.y)}
+                        className="w-16 bg-transparent text-white font-mono font-bold text-xs text-right focus:outline-none"
+                      />
+                      <span className="text-[10px] text-slate-500">mm</span>
+                    </div>
+                    <div className="flex items-center gap-1 bg-slate-900 px-2 py-1 rounded-lg border border-slate-700">
+                      <span className="text-[10px] font-bold text-slate-400">Y:</span>
+                      <input
+                        type="number"
+                        value={Math.round(selectedPiece.y)}
+                        onChange={(e) => updatePieceManualPosition(selectedPiece, selectedPiece.x, e.target.value)}
+                        className="w-16 bg-transparent text-white font-mono font-bold text-xs text-right focus:outline-none"
+                      />
+                      <span className="text-[10px] text-slate-500">mm</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRotateSelectedPiece(selectedPiece)}
+                      className="bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                      title="Girar esta pieza 90° en el croquis (tecla R)"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      <span>Girar 90°</span>
+                    </button>
+
+                    {sameMaterialSheets.length > 1 && (
+                      <select
+                        value={currentSheet.index}
+                        onChange={(e) => handleMovePieceToSheet(selectedPiece, e.target.value)}
+                        className="bg-slate-900 text-slate-200 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold cursor-pointer"
+                        title="Mover esta pieza a otra placa del mismo material"
+                      >
+                        {sameMaterialSheets.map(s => (
+                          <option key={s.index} value={s.index}>
+                            Placa {s.index}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPieceId(null)}
+                      className="text-slate-400 hover:text-white px-1.5 py-1 cursor-pointer font-bold"
+                      title="Deseleccionar pieza (Esc)"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-slate-100 dark:bg-slate-800/80 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 no-print">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <Move className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    Arrastrá cualquier pieza en el croquis 2D para acomodarla libremente (clic para girar 90° o ajustar X/Y).
+                  </span>
+                  <span className="text-[10px] text-slate-400 hidden sm:inline">
+                    Teclado: Flechas (10mm) · Shift+Flechas (1mm) · R (Girar)
+                  </span>
+                </div>
+              )}
+
+              {overlappingPieceIds.size > 0 && (
+                <div className="bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2 no-print">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>Hay {overlappingPieceIds.size} pieza(s) superpuestas (marcadas en rojo). Separalas en el croquis antes de cortar o imprimir.</span>
+                </div>
+              )}
+
               <div className="w-full bg-slate-900 rounded-xl p-2.5 sm:p-4 border border-slate-700 shadow-inner overflow-x-auto block sm:flex sm:justify-center">
                 <svg
-                  viewBox={`0 0 ${sheetWidth} ${sheetHeight}`}
-                  className="w-full max-h-[460px] object-contain rounded"
-                  style={{ minWidth: '600px', backgroundColor: '#1e293b' }}
+                  ref={svgRef}
+                  viewBox={`0 0 ${numericSheetW} ${numericSheetH}`}
+                  onPointerMove={handleSvgPointerMove}
+                  onPointerUp={handleSvgPointerUp}
+                  onPointerCancel={handleSvgPointerUp}
+                  onPointerDown={() => setSelectedPieceId(null)}
+                  className="w-full max-h-[480px] object-contain rounded select-none"
+                  style={{ minWidth: '600px', backgroundColor: '#1e293b', touchAction: dragState ? 'none' : 'pan-x pan-y' }}
                 >
                   {/* Borde exterior de la placa */}
                   <rect
                     x="0"
                     y="0"
-                    width={sheetWidth}
-                    height={sheetHeight}
+                    width={numericSheetW}
+                    height={numericSheetH}
                     fill="#334155"
                     stroke="#475569"
                     strokeWidth="3"
@@ -679,8 +1156,8 @@ export default function CutOptimizerModal({
 
                   {/* Área útil de corte (descontando refilado) */}
                   <rect
-                    x={trimMargin}
-                    y={trimMargin}
+                    x={numericTrim}
+                    y={numericTrim}
                     width={currentSheet.usableWidth}
                     height={currentSheet.usableHeight}
                     fill="#1e293b"
@@ -689,9 +1166,9 @@ export default function CutOptimizerModal({
                     strokeDasharray="8 8"
                   />
 
-                  {/* Espacios de retazos sobrantes */}
+                  {/* Espacios de retazos sobrantes (solo cuando no hay reacomodo manual en la placa) */}
                   {currentSheet.freeRects.map((free, fIdx) => (
-                    <g key={`free-${fIdx}`}>
+                    <g key={`free-${fIdx}`} style={{ pointerEvents: 'none' }}>
                       <rect
                         x={free.x}
                         y={free.y}
@@ -717,91 +1194,165 @@ export default function CutOptimizerModal({
                     </g>
                   ))}
 
-                  {/* Piezas colocadas */}
-                  {currentSheet.placedPieces.map((p, pIdx) => {
-                    const color = PIECE_COLORS[p.originalIndex % PIECE_COLORS.length];
-                    const isSmall = p.placedWidth < 300 || p.placedHeight < 150;
+                  {/* Piezas colocadas (la pieza seleccionada o arrastrada se dibuja arriba de todas) */}
+                  {[...currentSheet.placedPieces]
+                    .sort((a, b) => {
+                      const aTop = a.id === dragState?.pieceId ? 2 : (a.id === selectedPieceId ? 1 : 0);
+                      const bTop = b.id === dragState?.pieceId ? 2 : (b.id === selectedPieceId ? 1 : 0);
+                      return aTop - bTop;
+                    })
+                    .map((p) => {
+                      const color = PIECE_COLORS[p.originalIndex % PIECE_COLORS.length];
+                      const isSmall = p.placedWidth < 300 || p.placedHeight < 150;
+                      const isDragging = dragState?.pieceId === p.id;
+                      const isSelected = selectedPieceId === p.id;
+                      const isOverlapping = overlappingPieceIds.has(p.id);
 
-                    return (
-                      <g key={p.id}>
-                        {/* Rectángulo principal */}
-                        <rect
-                          x={p.x}
-                          y={p.y}
-                          width={p.placedWidth}
-                          height={p.placedHeight}
-                          fill={color}
-                          stroke={p.isRotated ? '#ffffff' : '#ffffff'}
-                          strokeWidth={p.isRotated ? 3.5 : 2}
-                          rx="4"
-                          opacity="0.9"
-                        />
+                      return (
+                        <g
+                          key={p.id}
+                          onPointerDown={(e) => handlePiecePointerDown(e, p)}
+                          style={{
+                            cursor: isDragging ? 'grabbing' : 'grab',
+                            touchAction: 'none'
+                          }}
+                        >
+                          {/* Rectángulo principal */}
+                          <rect
+                            x={p.x}
+                            y={p.y}
+                            width={p.placedWidth}
+                            height={p.placedHeight}
+                            fill={isOverlapping ? '#dc2626' : color}
+                            stroke={
+                              isOverlapping
+                                ? '#fecaca'
+                                : isDragging || isSelected
+                                  ? '#fef08a'
+                                  : '#ffffff'
+                            }
+                            strokeWidth={isOverlapping ? 7 : (isDragging || isSelected ? 6 : (p.isRotated ? 3.5 : 2))}
+                            rx="4"
+                            opacity={isDragging ? '0.98' : '0.9'}
+                          />
 
-                        {/* Borde diagonal extra para piezas giradas (indicador visual) */}
-                        {p.isRotated && (
-                          <>
-                            <line
-                              x1={p.x + 8} y1={p.y + 8}
-                              x2={p.x + Math.min(36, p.placedWidth * 0.15)}
-                              y2={p.y + Math.min(36, p.placedHeight * 0.15)}
-                              stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.7"
-                            />
-                            <line
-                              x1={p.x + Math.min(36, p.placedWidth * 0.15)} y1={p.y + 8}
-                              x2={p.x + 8}
-                              y2={p.y + Math.min(36, p.placedHeight * 0.15)}
-                              stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.7"
-                            />
-                          </>
-                        )}
+                          {/* Borde diagonal extra para piezas giradas (indicador visual) */}
+                          {p.isRotated && (
+                            <>
+                              <line
+                                x1={p.x + 8} y1={p.y + 8}
+                                x2={p.x + Math.min(36, p.placedWidth * 0.15)}
+                                y2={p.y + Math.min(36, p.placedHeight * 0.15)}
+                                stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.7"
+                              />
+                              <line
+                                x1={p.x + Math.min(36, p.placedWidth * 0.15)} y1={p.y + 8}
+                                x2={p.x + 8}
+                                y2={p.y + Math.min(36, p.placedHeight * 0.15)}
+                                stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.7"
+                              />
+                            </>
+                          )}
 
-                        {/* Etiqueta con Nombre y Medidas */}
-                        {!isSmall ? (
-                          <>
+                          {/* Etiqueta con Nombre y Medidas */}
+                          {!isSmall ? (
+                            <>
+                              <text
+                                x={p.x + (p.placedWidth / 2)}
+                                y={p.y + (p.placedHeight / 2) - 18}
+                                fill="#ffffff"
+                                fontSize="32"
+                                fontWeight="bold"
+                                textAnchor="middle"
+                                dominantBaseline="middle"
+                                className="select-none pointer-events-none"
+                                style={{ textShadow: '0 2px 4px rgba(0,0,0,0.7)' }}
+                              >
+                                {p.name}
+                              </text>
+                              <text
+                                x={p.x + (p.placedWidth / 2)}
+                                y={p.y + (p.placedHeight / 2) + 20}
+                                fill="#ffffff"
+                                fontSize="26"
+                                fontWeight="600"
+                                textAnchor="middle"
+                                dominantBaseline="middle"
+                                className="select-none pointer-events-none"
+                                style={{ textShadow: '0 2px 4px rgba(0,0,0,0.7)' }}
+                              >
+                                {p.length} × {p.width} mm{p.isRotated ? ' ↻' : ''}
+                              </text>
+                            </>
+                          ) : (
                             <text
                               x={p.x + (p.placedWidth / 2)}
-                              y={p.y + (p.placedHeight / 2) - 18}
+                              y={p.y + (p.placedHeight / 2)}
                               fill="#ffffff"
-                              fontSize="32"
+                              fontSize="24"
                               fontWeight="bold"
                               textAnchor="middle"
                               dominantBaseline="middle"
-                              className="select-none"
+                              className="select-none pointer-events-none"
                               style={{ textShadow: '0 2px 4px rgba(0,0,0,0.7)' }}
                             >
-                              {p.name}
+                              {p.length}×{p.width}{p.isRotated ? '↻' : ''}
                             </text>
-                            <text
-                              x={p.x + (p.placedWidth / 2)}
-                              y={p.y + (p.placedHeight / 2) + 20}
-                              fill="#ffffff"
-                              fontSize="26"
-                              fontWeight="600"
-                              textAnchor="middle"
-                              dominantBaseline="middle"
-                              className="select-none"
-                              style={{ textShadow: '0 2px 4px rgba(0,0,0,0.7)' }}
-                            >
-                              {p.length} × {p.width} mm{p.isRotated ? ' ↻' : ''}
-                            </text>
-                          </>
-                        ) : (
-                          <text
-                            x={p.x + (p.placedWidth / 2)}
-                            y={p.y + (p.placedHeight / 2)}
-                            fill="#ffffff"
-                            fontSize="24"
-                            fontWeight="bold"
-                            textAnchor="middle"
-                            dominantBaseline="middle"
-                            style={{ textShadow: '0 2px 4px rgba(0,0,0,0.7)' }}
-                          >
-                            {p.length}×{p.width}{p.isRotated ? '↻' : ''}
-                          </text>
-                        )}
-                      </g>
-                    );
-                  })}
+                          )}
+
+                          {/* Etiqueta viva de coordenadas mientras se arrastra */}
+                          {isDragging && (
+                            <g style={{ pointerEvents: 'none' }}>
+                              <rect
+                                x={p.x + 8}
+                                y={Math.max(numericTrim + 4, p.y + 8)}
+                                width="215"
+                                height="34"
+                                rx="6"
+                                fill="#0f172a"
+                                opacity="0.88"
+                              />
+                              <text
+                                x={p.x + 18}
+                                y={Math.max(numericTrim + 4, p.y + 8) + 23}
+                                fill="#fde047"
+                                fontSize="22"
+                                fontWeight="bold"
+                                fontFamily="monospace"
+                              >
+                                X:{Math.round(p.x)} Y:{Math.round(p.y)}
+                              </text>
+                            </g>
+                          )}
+                        </g>
+                      );
+                    })}
+
+                  {/* Guías visuales de alineación del imán al arrastrar */}
+                  {dragState && dragState.guideX !== null && (
+                    <line
+                      x1={dragState.guideX}
+                      y1={numericTrim}
+                      x2={dragState.guideX}
+                      y2={numericSheetH - numericTrim}
+                      stroke="#38bdf8"
+                      strokeWidth="3"
+                      strokeDasharray="14 10"
+                      style={{ pointerEvents: 'none' }}
+                    />
+                  )}
+                  {dragState && dragState.guideY !== null && (
+                    <line
+                      x1={numericTrim}
+                      y1={dragState.guideY}
+                      x2={numericSheetW - numericTrim}
+                      y2={dragState.guideY}
+                      stroke="#38bdf8"
+                      strokeWidth="3"
+                      strokeDasharray="14 10"
+                      style={{ pointerEvents: 'none' }}
+                    />
+                  )}
                 </svg>
               </div>
             </div>
@@ -895,7 +1446,7 @@ export default function CutOptimizerModal({
                       const isAllowed = isPieceRotationAllowed(idx);
                       const hasGrain = piece?.grain && /veta|largo/i.test(piece.grain);
                       const isOverridden = rotationOverrides[idx] !== undefined;
-                      const placements = result.sheets.flatMap(s => 
+                      const placements = effectiveSheets.flatMap(s => 
                         s.placedPieces.filter(p => p.originalIndex === idx).map(p => ({
                           sheetIndex: s.index,
                           sheetMaterial: s.material,
