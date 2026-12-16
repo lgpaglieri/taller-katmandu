@@ -2,77 +2,77 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Paleta oficial Taller Katmandú (KMND):
+/* Paleta oficial Taller Katmandú (KMND) — versión alto contraste:
    - Tierra Oscura: #463a2c
-   - Cedro / Madera: #6d4023
-   - Verde Pino: #3a4537
-   - Pizarra Montaña: #496566
+   - Cedro / Madera: #6d4023 (botones primarios enriquecidos #8c471b)
+   - Verde Pino: #3a4537 (acciones positivas con alto contraste #1f6f4a)
+   - Pizarra Montaña: #496566 (estados activos #2d6a70)
    - Gris Piedra: #bcbcba
 */
 @theme {
-  /* Acento principal: Cedro / Madera (#6d4023) y Tierra Oscura (#463a2c) */
-  --color-amber-50: #f7f3ef;
-  --color-amber-100: #ede3da;
-  --color-amber-200: #d9c3b2;
-  --color-amber-300: #c49e83;
-  --color-amber-400: #b0805e;
-  --color-amber-500: #855130;
-  --color-amber-600: #6d4023;
-  --color-amber-700: #59341d;
-  --color-amber-800: #463a2c;
-  --color-amber-900: #332a20;
-  --color-amber-950: #211b14;
+  /* Acento principal: Cedro / Madera vibrante con alto contraste */
+  --color-amber-50: #fbf6f1;
+  --color-amber-100: #f3e4d6;
+  --color-amber-200: #e3c2a6;
+  --color-amber-300: #e0ae7f;
+  --color-amber-400: #d99152;
+  --color-amber-500: #a8561e;
+  --color-amber-600: #8c4416;
+  --color-amber-700: #6d4023;
+  --color-amber-800: #4f2c16;
+  --color-amber-900: #362012;
+  --color-amber-950: #21150c;
 
-  /* Verde Pino (#3a4537) para estados positivos, caja e ingresos */
-  --color-emerald-50: #f2f4f1;
-  --color-emerald-100: #e0e5de;
-  --color-emerald-200: #c1ccc0;
-  --color-emerald-300: #99ad97;
-  --color-emerald-400: #7d967a;
-  --color-emerald-500: #4d5d49;
-  --color-emerald-600: #3a4537;
-  --color-emerald-700: #2f382d;
-  --color-emerald-800: #252c23;
-  --color-emerald-900: #1c221b;
-  --color-emerald-950: #131712;
+  /* Verde Bosque / Pino con contraste claro para ingresos, guardar y estados positivos */
+  --color-emerald-50: #edf7f2;
+  --color-emerald-100: #d4ecdf;
+  --color-emerald-200: #a8d9bf;
+  --color-emerald-300: #74c49c;
+  --color-emerald-400: #4dc488;
+  --color-emerald-500: #27895c;
+  --color-emerald-600: #1f6f4a;
+  --color-emerald-700: #18573a;
+  --color-emerald-800: #12422c;
+  --color-emerald-900: #0e3322;
+  --color-emerald-950: #092116;
 
-  /* Pizarra Montaña / Teal (#496566) para estados activos, taller e info */
-  --color-blue-50: #f1f5f5;
-  --color-blue-100: #dce5e5;
-  --color-blue-200: #b8cccc;
-  --color-blue-300: #8eadad;
-  --color-blue-400: #739596;
-  --color-blue-500: #597a7b;
-  --color-blue-600: #496566;
-  --color-blue-700: #3b5253;
-  --color-blue-800: #2e4041;
-  --color-blue-900: #223031;
-  --color-blue-950: #162021;
+  /* Pizarra Montaña / Teal con mayor nitidez para estados activos, taller e info */
+  --color-blue-50: #eef6f7;
+  --color-blue-100: #d5e8ea;
+  --color-blue-200: #add1d5;
+  --color-blue-300: #7eb8bf;
+  --color-blue-400: #5eaeb7;
+  --color-blue-500: #368088;
+  --color-blue-600: #28656c;
+  --color-blue-700: #1f5056;
+  --color-blue-800: #183e43;
+  --color-blue-900: #122e32;
+  --color-blue-950: #0b1e21;
 
-  --color-sky-50: #f1f5f5;
-  --color-sky-100: #dce5e5;
-  --color-sky-200: #b8cccc;
-  --color-sky-300: #8eadad;
-  --color-sky-400: #739596;
-  --color-sky-500: #597a7b;
-  --color-sky-600: #496566;
-  --color-sky-700: #3b5253;
-  --color-sky-800: #2e4041;
-  --color-sky-900: #223031;
-  --color-sky-950: #162021;
+  --color-sky-50: #eef6f7;
+  --color-sky-100: #d5e8ea;
+  --color-sky-200: #add1d5;
+  --color-sky-300: #7eb8bf;
+  --color-sky-400: #5eaeb7;
+  --color-sky-500: #368088;
+  --color-sky-600: #28656c;
+  --color-sky-700: #1f5056;
+  --color-sky-800: #183e43;
+  --color-sky-900: #122e32;
+  --color-sky-950: #0b1e21;
 
-  /* Escala neutra derivada de Gris Piedra (#bcbcba) y Tierra Oscura (#463a2c) */
-  --color-slate-50: #f5f5f3;
-  --color-slate-100: #eaeae8;
-  --color-slate-200: #d6d6d4;
-  --color-slate-300: #bcbcba;
-  --color-slate-400: #93908b;
-  --color-slate-500: #6e6961;
-  --color-slate-600: #574f45;
-  --color-slate-700: #463a2c;
-  --color-slate-800: #332b21;
-  --color-slate-900: #26211a;
-  --color-slate-950: #181511;
+  /* Escala neutra con mayor legibilidad en etiquetas, bordes y tarjetas */
+  --color-slate-50: #f7f6f4;
+  --color-slate-100: #ecebe7;
+  --color-slate-200: #cbc8c2;
+  --color-slate-300: #afa9a1;
+  --color-slate-400: #6f6a61;
+  --color-slate-500: #544e46;
+  --color-slate-600: #433c34;
+  --color-slate-700: #332c24;
+  --color-slate-800: #262019;
+  --color-slate-900: #1b1712;
+  --color-slate-950: #120f0c;
 }
 
 @layer base {
@@ -88,8 +88,8 @@
   }
 
   body {
-    background-color: #efeeec;
-    color: #26211a;
+    background-color: #e9e7e3;
+    color: #1b1712;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     margin: 0;
     padding: 0;
@@ -97,6 +97,58 @@
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
     transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  /* Mejor contraste y relieve táctil en botones principales y secundarios */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #8c4416;
+    outline-offset: 2px;
+  }
+
+  html.dark button:focus-visible,
+  html.dark a:focus-visible,
+  html.dark input:focus-visible,
+  html.dark select:focus-visible,
+  html.dark textarea:focus-visible {
+    outline-color: #e0ae7f;
+  }
+
+  button[class*="bg-amber-600"],
+  button[class*="bg-amber-700"],
+  button[class*="bg-emerald-600"],
+  button[class*="bg-rose-700"],
+  button[class*="bg-rose-600"],
+  button[class*="bg-blue-600"],
+  button[class*="bg-[#6d4023]"],
+  button[class*="bg-[#3a4537]"],
+  button[class*="bg-[#463a2c]"] {
+    box-shadow: 0 2px 5px rgba(27, 23, 18, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    letter-spacing: 0.01em;
+  }
+
+  button[class*="bg-amber-600"]:hover,
+  button[class*="bg-amber-700"]:hover,
+  button[class*="bg-emerald-600"]:hover,
+  button[class*="bg-rose-700"]:hover,
+  button[class*="bg-rose-600"]:hover,
+  button[class*="bg-blue-600"]:hover,
+  button[class*="bg-[#6d4023]"]:hover,
+  button[class*="bg-[#3a4537]"]:hover,
+  button[class*="bg-[#463a2c]"]:hover {
+    box-shadow: 0 4px 10px rgba(27, 23, 18, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+
+  button[class*="bg-amber-600"]:active,
+  button[class*="bg-amber-700"]:active,
+  button[class*="bg-emerald-600"]:active,
+  button[class*="bg-rose-700"]:active,
+  button[class*="bg-rose-600"]:active,
+  button[class*="bg-[#6d4023]"]:active {
+    transform: translateY(0.5px);
   }
 
   html {
@@ -172,19 +224,23 @@
 
   html.dark .text-slate-900,
   html.dark .text-slate-800 {
-    color: #f4f3f0 !important;
+    color: #f7f6f3 !important;
   }
 
   html.dark .text-slate-700 {
-    color: #dcdbd8 !important;
+    color: #e6e4e0 !important;
   }
 
   html.dark .text-slate-600 {
-    color: #c6c5c2 !important;
+    color: #d2cfc9 !important;
   }
 
   html.dark .text-slate-500 {
-    color: #a6a49f !important;
+    color: #bbb7af !important;
+  }
+
+  html.dark .text-slate-400 {
+    color: #a9a49c !important;
   }
 
   /* Form controls en modo oscuro */

@@ -229,21 +229,21 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
                 }}
                 className={`w-full flex items-center justify-between p-2.5 rounded-xl text-left transition-all cursor-pointer group ${
                   isActive
-                    ? 'bg-gradient-to-r from-amber-600 to-amber-700 text-white font-bold shadow-md shadow-amber-900/40'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80 font-medium'
+                    ? 'bg-gradient-to-r from-[#8c4416] to-[#6d4023] text-white font-bold shadow-md shadow-black/30 border border-[#e0ae7f]/45'
+                    : 'text-[#f2f0eb] hover:text-white hover:bg-[#2a3328] font-medium border border-transparent'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                     isActive 
                       ? 'bg-white/20 text-white' 
-                      : 'bg-slate-800 text-slate-400 group-hover:text-amber-400 group-hover:bg-slate-700/60'
+                      : 'bg-[#262f24] text-[#e0ae7f] group-hover:text-white group-hover:bg-[#8c4416]'
                   }`}>
                     <Icon className="w-4 h-4" />
                   </div>
                   <div className="truncate">
-                    <div className="text-xs truncate">{item.label}</div>
-                    <div className={`text-[10px] truncate ${isActive ? 'text-amber-100' : 'text-slate-400'}`}>
+                    <div className="text-xs font-bold truncate">{item.label}</div>
+                    <div className={`text-[10px] truncate ${isActive ? 'text-[#f7e7d8]' : 'text-[#c9c6be]'}`}>
                       {item.desc}
                     </div>
                   </div>
@@ -258,21 +258,21 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
         </div>
 
         {/* Resumen Financiero Rápido en Sidebar */}
-        <div className="p-3 border-t border-[#463a2c] bg-[#2d362b] space-y-2">
-          <div className="text-[10px] uppercase font-bold text-[#bcbcba] px-1">
+        <div className="p-3 border-t border-[#463a2c] bg-[#2a3328] space-y-2">
+          <div className="text-[10px] uppercase font-bold text-[#dedbd5] tracking-wider px-1">
             Estado Rápido de Caja
           </div>
 
-          <div className="bg-[#232a21] p-2.5 rounded-xl border border-[#463a2c] flex items-center justify-between text-xs">
-            <span className="text-[#bcbcba]">Disponible:</span>
-            <span className="font-extrabold text-[#99ad97]">
+          <div className="bg-[#1d241c] p-2.5 rounded-xl border border-[#5a4b3a] flex items-center justify-between text-xs">
+            <span className="text-[#dedbd5] font-medium">Disponible:</span>
+            <span className="font-black text-[#63e09f]">
               {formatCurrency(summary?.financiera?.saldoTotalDisponible || 0, currency)}
             </span>
           </div>
 
-          <div className="bg-[#232a21] p-2.5 rounded-xl border border-[#463a2c] flex items-center justify-between text-xs">
-            <span className="text-[#bcbcba]">A Cobrar:</span>
-            <span className="font-extrabold text-[#c49e83]">
+          <div className="bg-[#1d241c] p-2.5 rounded-xl border border-[#5a4b3a] flex items-center justify-between text-xs">
+            <span className="text-[#dedbd5] font-medium">A Cobrar:</span>
+            <span className="font-black text-[#f2b578]">
               {formatCurrency(summary?.financiera?.cuentasACobrar || 0, currency)}
             </span>
           </div>
@@ -321,7 +321,7 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
               <button
                 onMouseEnter={handleMouseEnter}
                 onClick={() => setIsSidebarOpen(prev => !prev)}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#6d4023] hover:bg-[#855130] text-white font-bold text-xs shadow-sm cursor-pointer transition-all duration-150 border border-[#b0805e]/40"
+                className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#8c4416] hover:bg-[#a8561e] text-white font-black text-xs shadow-md cursor-pointer transition-all duration-150 border border-[#e0ae7f]/55"
                 title="Pasa el cursor o haz clic para abrir el menú lateral"
               >
                 <Menu className="w-4 h-4" />
@@ -331,20 +331,20 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
               {/* Emblema KMND */}
               <button
                 onClick={() => setActiveTab('dashboard')}
-                className="w-9 h-9 rounded-lg overflow-hidden border border-[#bcbcba]/70 bg-[#d6d1c6] shadow-xs shrink-0 cursor-pointer hover:scale-105 transition-transform"
+                className="w-9 h-9 rounded-lg overflow-hidden border border-[#d6d3cc] bg-[#d6d1c6] shadow-xs shrink-0 cursor-pointer hover:scale-105 transition-transform"
                 title="Ir al Tablero General - Taller Katmandú (KMND)"
               >
                 <img src="/logo-kmnd.png" alt="KMND" className="w-full h-full object-cover" />
               </button>
 
               {/* Título de la Sección Actual */}
-              <div className="flex items-center gap-2 pl-2 border-l border-[#bcbcba]/30">
-                <CurrentIcon className="w-4 h-4 text-[#c49e83] shrink-0" />
+              <div className="flex items-center gap-2 pl-2 border-l border-[#d6d3cc]/35">
+                <CurrentIcon className="w-4 h-4 text-[#f0b984] shrink-0" />
                 <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-sm text-[#f4f3f0] tracking-wide">
+                  <span className="font-black text-sm text-white tracking-wide">
                     {currentItem.label}
                   </span>
-                  <span className="hidden md:inline text-[11px] text-[#bcbcba] font-normal">
+                  <span className="hidden md:inline text-[11px] text-[#dedbd5] font-medium">
                     — {currentItem.desc}
                   </span>
                 </div>
@@ -356,27 +356,27 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
               {/* Indicadores rápidos (escritorio) */}
               <div className="hidden lg:flex items-center gap-2.5 text-xs">
                 {/* Caja real */}
-                <div className="bg-slate-800/90 border border-slate-700/80 px-2.5 py-1 rounded-lg flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <span className="text-slate-400 text-[11px]">Caja:</span>
-                  <span className="font-bold text-emerald-400 text-xs">
+                <div className="bg-[#1b221a] border border-[#63e09f]/35 px-3 py-1 rounded-lg flex items-center gap-2 shadow-xs">
+                  <span className="w-2 h-2 rounded-full bg-[#4dc488] animate-pulse"></span>
+                  <span className="text-[#dedbd5] text-[11px] font-medium">Caja:</span>
+                  <span className="font-black text-[#63e09f] text-xs">
                     {formatCurrency(summary?.financiera?.saldoTotalDisponible || 0, currency)}
                   </span>
                 </div>
 
                 {/* A cobrar */}
-                <div className="bg-slate-800/90 border border-slate-700/80 px-2.5 py-1 rounded-lg flex items-center gap-2">
-                  <BadgeDollarSign className="w-3.5 h-3.5 text-amber-400" />
-                  <span className="text-slate-400 text-[11px]">A Cobrar:</span>
-                  <span className="font-bold text-amber-400 text-xs">
+                <div className="bg-[#1b221a] border border-[#f2b578]/35 px-3 py-1 rounded-lg flex items-center gap-2 shadow-xs">
+                  <BadgeDollarSign className="w-3.5 h-3.5 text-[#f2b578]" />
+                  <span className="text-[#dedbd5] text-[11px] font-medium">A Cobrar:</span>
+                  <span className="font-black text-[#f2b578] text-xs">
                     {formatCurrency(summary?.financiera?.cuentasACobrar || 0, currency)}
                   </span>
                 </div>
 
                 {/* En Taller */}
-                <div className="bg-slate-800/90 border border-slate-700/80 px-2.5 py-1 rounded-lg flex items-center gap-2">
-                  <span className="text-slate-400 text-[11px]">En Taller:</span>
-                  <span className="font-bold text-blue-400 text-xs">
+                <div className="bg-[#1b221a] border border-[#7ad1db]/35 px-3 py-1 rounded-lg flex items-center gap-2 shadow-xs">
+                  <span className="text-[#dedbd5] text-[11px] font-medium">En Taller:</span>
+                  <span className="font-black text-[#7ad1db] text-xs">
                     {summary?.pipeline?.estados?.filter(e => !['entregado', 'cancelado', 'presupuesto'].includes(e.status)).reduce((acc, curr) => acc + curr.count, 0) || 0}
                   </span>
                 </div>
@@ -435,8 +435,8 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
                 }}
                 className={`flex flex-col items-center justify-center py-1 rounded-xl transition-all cursor-pointer ${
                   isActive
-                    ? 'text-[#f4f3f0] bg-[#6d4023]/90 shadow-xs'
-                    : 'text-[#bcbcba] active:bg-[#2d362b]'
+                    ? 'text-white bg-[#8c4416] shadow-sm border border-[#e0ae7f]/50'
+                    : 'text-[#dedbd5] active:bg-[#2d362b]'
                 }`}
               >
                 <Icon className="w-5 h-5" />
