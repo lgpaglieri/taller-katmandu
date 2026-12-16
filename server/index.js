@@ -2669,7 +2669,9 @@ app.get('/api/financial-position', async (req, res) => {
     const margenBrutoPorcentaje = ventasDevengadas > 0 ? (margenBrutoDevengado / ventasDevengadas) * 100 : 0;
 
     // Punto de equilibrio mensual estimado: Costos Fijos / Margen de Contribución %
-    const contributionMargin = margenBrutoPorcentaje > 0 ? (margenBrutoPorcentaje / 100) : 0.40;
+    const usaMargenReferencia = !(margenBrutoPorcentaje > 0);
+    const contributionMargin = !usaMargenReferencia ? (margenBrutoPorcentaje / 100) : 0.40;
+    const margenPuntoEquilibrioUsado = Math.round(contributionMargin * 1000) / 10;
     const breakEvenSales = contributionMargin > 0 ? (fixedMonthlyCosts / contributionMargin) : 0;
 
     // Rentabilidad Neta Real del Negocio (Total Ingresos reales - Total Egresos reales)
@@ -2746,6 +2748,8 @@ app.get('/api/financial-position', async (req, res) => {
         margenBrutoPorcentaje: Math.round(margenBrutoPorcentaje * 10) / 10,
         gastosFijosMensualesEstimados: fixedMonthlyCosts,
         puntoDeEquilibrioMensual: Math.round(breakEvenSales),
+        margenPuntoEquilibrioUsado,
+        usaMargenReferencia,
         resultadoNetoCaja: resultadoNetoOperativo,
         rentabilidadSobreVentas: Math.round(rentabilidadSobreIngresos * 10) / 10,
         desgloseEgresos: expensesByCategory,

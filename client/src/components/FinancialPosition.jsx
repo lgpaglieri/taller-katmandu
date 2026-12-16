@@ -223,6 +223,14 @@ export default function FinancialPosition({ summary, settings }) {
               <span className="text-[11px] text-slate-500 mt-1 block">
                 Venta mínima para cubrir costos fijos
               </span>
+              <span className="text-[10px] text-slate-400 mt-1 block font-mono leading-snug">
+                {formatCurrency(eco.gastosFijosMensualesEstimados || 0, currency)} ÷ {eco.margenPuntoEquilibrioUsado || 40}%{' '}
+                <span className="font-sans">
+                  {eco.usaMargenReferencia !== false && !(eco.margenBrutoPorcentaje > 0)
+                    ? '(margen ref. sin pedidos aún)'
+                    : '(margen bruto real)'}
+                </span>
+              </span>
             </div>
           </div>
 
