@@ -391,7 +391,7 @@ app.put('/api/settings', async (req, res) => {
 // Información en tiempo real de la base de datos online
 app.get('/api/db/info', async (req, res) => {
   try {
-    const tables = ['settings', 'materials', 'products', 'orders', 'transactions', 'quotes', 'purchases', 'overhead_items', 'marketing_spends'];
+    const tables = ['settings', 'materials', 'products', 'clients', 'orders', 'transactions', 'quotes', 'purchases', 'overhead_items', 'marketing_spends'];
     const counts = {};
     for (const table of tables) {
       const row = await getQuery(`SELECT COUNT(*) as count FROM ${table}`);
@@ -516,6 +516,7 @@ async function buildBackupPayload(trigger = 'manual') {
   const settings = await allQuery("SELECT * FROM settings");
   const materials = await allQuery("SELECT * FROM materials");
   const products = await allQuery("SELECT * FROM products");
+  const clients = await allQuery("SELECT * FROM clients");
   const orders = await allQuery("SELECT * FROM orders");
   const transactions = await allQuery("SELECT * FROM transactions");
   const quotes = await allQuery("SELECT * FROM quotes");
@@ -529,7 +530,7 @@ async function buildBackupPayload(trigger = 'manual') {
     trigger,
     timezone: BACKUP_TIMEZONE,
     app: 'Taller Katmandu',
-    data: { settings, materials, products, orders, transactions, quotes, purchases, overhead_items, marketing_spends }
+    data: { settings, materials, products, clients, orders, transactions, quotes, purchases, overhead_items, marketing_spends }
   };
 }
 
@@ -570,13 +571,24 @@ async function restoreBackupData(data) {
       }
     }
 
+    if (Array.isArray(data.clients)) {
+      await runQuery("DELETE FROM clients");
+      for (const c of data.clients) {
+        await runQuery(
+          `INSERT INTO clients (id, name, phone, email, address, contact_channel, observations, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [c.id, c.name, c.phone ?? '', c.email ?? '', c.address ?? '', c.contact_channel ?? '', c.observations ?? '', c.status ?? 'normal', c.created_at ?? null, c.updated_at ?? null]
+        );
+      }
+    }
+
     if (Array.isArray(data.orders)) {
       await runQuery("DELETE FROM orders");
       for (const o of data.orders) {
         await runQuery(
-          `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at, rejection_reason, rejected_at, cut_layout, contact_channel, source_quote_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at, o.rejection_reason ?? null, o.rejected_at ?? null, o.cut_layout ?? null, o.contact_channel ?? '', o.source_quote_id ?? null]
+          `INSERT INTO orders (id, order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, completion_date, notes, installation_required, items, cutlist, blueprints, created_at, updated_at, rejection_reason, rejected_at, cut_layout, contact_channel, source_quote_id, client_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [o.id, o.order_number, o.client_name, o.client_phone, o.client_email, o.client_address, o.title, o.status, o.priority, o.total_price, o.deposit_paid, o.balance_pending, o.estimated_cost, o.order_date, o.delivery_date_promised, o.completion_date, o.notes, o.installation_required, o.items, o.cutlist, o.blueprints, o.created_at, o.updated_at, o.rejection_reason ?? null, o.rejected_at ?? null, o.cut_layout ?? null, o.contact_channel ?? '', o.source_quote_id ?? null, o.client_id ?? null]
         );
       }
     }
@@ -596,9 +608,9 @@ async function restoreBackupData(data) {
       await runQuery("DELETE FROM quotes");
       for (const q of data.quotes) {
         await runQuery(
-          `INSERT INTO quotes (id, quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, created_at, rejection_reason, rejected_at, approved_at, contact_channel)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [q.id, q.quote_number, q.client_name, q.client_phone, q.client_address, q.project_title, q.date, q.valid_until, q.materials_cost, q.hardware_cost, q.labor_cost, q.overhead_cost, q.total_cost, q.markup_percent, q.subtotal, q.discount_amount, q.final_price, q.status, q.details, q.notes, q.created_at, q.rejection_reason ?? null, q.rejected_at ?? null, q.approved_at ?? null, q.contact_channel ?? '']
+          `INSERT INTO quotes (id, quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, created_at, rejection_reason, rejected_at, approved_at, contact_channel, client_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [q.id, q.quote_number, q.client_name, q.client_phone, q.client_address, q.project_title, q.date, q.valid_until, q.materials_cost, q.hardware_cost, q.labor_cost, q.overhead_cost, q.total_cost, q.markup_percent, q.subtotal, q.discount_amount, q.final_price, q.status, q.details, q.notes, q.created_at, q.rejection_reason ?? null, q.rejected_at ?? null, q.approved_at ?? null, q.contact_channel ?? '', q.client_id ?? null]
         );
       }
     }
@@ -877,6 +889,7 @@ app.post('/api/db/clear', async (req, res) => {
         'purchases',
         'orders',
         'quotes',
+        'clients',
         'products',
         'materials',
         'overhead_items',
@@ -1223,6 +1236,363 @@ app.patch('/api/products/:id/cut-layout', async (req, res) => {
 });
 
 // ==========================================
+// 3.5 MAESTRO DE CLIENTES Y ESTADÍSTICAS
+// ==========================================
+function normalizePhoneDigits(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length >= 7 ? digits.slice(-8) : '';
+}
+
+function normalizeClientName(name) {
+  return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function recordMatchesClient(record, client) {
+  if (!record || !client) return false;
+  if (record.client_id && Number(record.client_id) === Number(client.id)) return true;
+  if (record.client_id) return false; // Ya vinculado explícitamente a otro cliente
+  const cPhone = normalizePhoneDigits(client.phone);
+  const rPhone = normalizePhoneDigits(record.client_phone);
+  if (cPhone && rPhone && cPhone === rPhone) return true;
+  const cName = normalizeClientName(client.name);
+  const rName = normalizeClientName(record.client_name);
+  return Boolean(cName && rName && cName === rName);
+}
+
+function computeClientStatistics(client, allOrders, allQuotes) {
+  const APPROVED_STATUSES = new Set([
+    'confirmado', 'en_planos', 'materiales_listos', 'en_corte',
+    'en_armado', 'listo_entrega', 'entregado'
+  ]);
+
+  const clientOrders = allOrders.filter(o => recordMatchesClient(o, client));
+  const clientQuotes = allQuotes.filter(q => recordMatchesClient(q, client));
+
+  const approvedOrders = clientOrders.filter(o => APPROVED_STATUSES.has(o.status));
+  const deliveredOrders = approvedOrders.filter(o => o.status === 'entregado');
+  const activeOrders = approvedOrders.filter(o => o.status !== 'entregado');
+  const rejectedOrders = clientOrders.filter(o => o.status === 'no_aprobado' || o.status === 'cancelado');
+  const pendingOrders = clientOrders.filter(o => o.status === 'presupuesto');
+
+  const approvedQuotes = clientQuotes.filter(q => q.status === 'aprobado');
+  const rejectedQuotes = clientQuotes.filter(q => q.status === 'no_aprobado' || q.status === 'rechazado');
+  const pendingQuotes = clientQuotes.filter(q => !['aprobado', 'no_aprobado', 'rechazado'].includes(q.status));
+
+  const totalFacturado = Math.round(
+    approvedOrders.reduce((s, o) => s + (Number(o.total_price) || 0), 0)
+  );
+  const totalCostoEstimado = Math.round(
+    approvedOrders.reduce((s, o) => s + (Number(o.estimated_cost) || 0), 0)
+  );
+  const totalGananciaObtenida = Math.round(
+    approvedOrders.reduce((s, o) => s + ((Number(o.total_price) || 0) - (Number(o.estimated_cost) || 0)), 0)
+  );
+  const saldoPendiente = Math.round(
+    approvedOrders.reduce((s, o) => s + (Number(o.balance_pending) || 0), 0)
+  );
+  const pedidosSinCosto = approvedOrders.filter(o => !(Number(o.estimated_cost) > 0)).length;
+
+  // Cotizaciones rechazadas totales (del cotizador + pedidos marcados no aprobados que no vinieron de cotizador)
+  const quoteNumbers = new Set(clientQuotes.map(q => q.quote_number).filter(Boolean));
+  const standaloneRejectedOrders = rejectedOrders.filter(o => {
+    if (o.source_quote_id) return false;
+    const m = String(o.notes || '').match(/COT-\d{4}-\d+/);
+    return !(m && quoteNumbers.has(m[0]));
+  });
+
+  const cotizacionesAprobadas = approvedQuotes.length;
+  const cotizacionesRechazadas = rejectedQuotes.length + standaloneRejectedOrders.length;
+  const cotizacionesPendientes = pendingQuotes.length + pendingOrders.length;
+  const decididas = cotizacionesAprobadas + cotizacionesRechazadas;
+  const tasaAprobacion = decididas > 0
+    ? Math.round((cotizacionesAprobadas / decididas) * 1000) / 10
+    : null;
+
+  const dates = [
+    ...clientOrders.map(o => o.order_date || o.created_at),
+    ...clientQuotes.map(q => q.date || q.created_at)
+  ].filter(Boolean).map(d => String(d).slice(0, 10)).sort((a, b) => b.localeCompare(a));
+
+  return {
+    pedidosRealizados: approvedOrders.length,
+    pedidosEntregados: deliveredOrders.length,
+    pedidosEnCurso: activeOrders.length,
+    cotizacionesAprobadas,
+    cotizacionesRechazadas,
+    cotizacionesPendientes,
+    totalCotizaciones: clientQuotes.length,
+    tasaAprobacion,
+    totalFacturado,
+    totalCostoEstimado,
+    totalGananciaObtenida,
+    saldoPendiente,
+    pedidosSinCosto,
+    ultimoMovimiento: dates[0] || null,
+    clientOrders,
+    clientQuotes
+  };
+}
+
+async function findOrCreateClient({
+  client_id,
+  client_name,
+  client_phone,
+  client_email,
+  client_address,
+  contact_channel
+}) {
+  if (client_id) {
+    const existing = await getQuery("SELECT * FROM clients WHERE id = ?", [Number(client_id)]);
+    if (existing) {
+      // Completar campos vacíos del cliente si llegaron nuevos datos
+      const nextPhone = existing.phone || String(client_phone || '').trim();
+      const nextEmail = existing.email || String(client_email || '').trim();
+      const nextAddress = existing.address || String(client_address || '').trim();
+      const nextChannel = existing.contact_channel || String(contact_channel || '').trim();
+      if (
+        nextPhone !== existing.phone ||
+        nextEmail !== existing.email ||
+        nextAddress !== existing.address ||
+        nextChannel !== existing.contact_channel
+      ) {
+        await runQuery(
+          `UPDATE clients SET phone=?, email=?, address=?, contact_channel=?, updated_at=datetime('now') WHERE id = ?`,
+          [nextPhone, nextEmail, nextAddress, nextChannel, existing.id]
+        );
+      }
+      return existing.id;
+    }
+  }
+
+  const cleanName = String(client_name || '').trim();
+  if (!cleanName) return null;
+
+  const targetPhone = normalizePhoneDigits(client_phone);
+  const targetName = normalizeClientName(cleanName);
+  const allClients = await allQuery("SELECT * FROM clients");
+
+  const matched = allClients.find(c => {
+    const cPhone = normalizePhoneDigits(c.phone);
+    if (targetPhone && cPhone && targetPhone === cPhone) return true;
+    return normalizeClientName(c.name) === targetName;
+  });
+
+  if (matched) {
+    const nextPhone = matched.phone || String(client_phone || '').trim();
+    const nextEmail = matched.email || String(client_email || '').trim();
+    const nextAddress = matched.address || String(client_address || '').trim();
+    const nextChannel = matched.contact_channel || String(contact_channel || '').trim();
+    if (
+      nextPhone !== matched.phone ||
+      nextEmail !== matched.email ||
+      nextAddress !== matched.address ||
+      nextChannel !== matched.contact_channel
+    ) {
+      await runQuery(
+        `UPDATE clients SET phone=?, email=?, address=?, contact_channel=?, updated_at=datetime('now') WHERE id = ?`,
+        [nextPhone, nextEmail, nextAddress, nextChannel, matched.id]
+      );
+    }
+    return matched.id;
+  }
+
+  const res = await runQuery(
+    `INSERT INTO clients (name, phone, email, address, contact_channel, observations, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, '', 'normal', datetime('now'), datetime('now'))`,
+    [
+      cleanName,
+      String(client_phone || '').trim(),
+      String(client_email || '').trim(),
+      String(client_address || '').trim(),
+      String(contact_channel || '').trim()
+    ]
+  );
+  return res.lastID;
+}
+
+app.get('/api/clients', async (req, res) => {
+  try {
+    const [clients, allOrders, allQuotes] = await Promise.all([
+      allQuery("SELECT * FROM clients ORDER BY name COLLATE NOCASE ASC, id DESC"),
+      allQuery("SELECT * FROM orders ORDER BY id DESC"),
+      allQuery("SELECT * FROM quotes ORDER BY id DESC")
+    ]);
+
+    const enriched = clients.map(c => {
+      const { clientOrders, clientQuotes, ...stats } = computeClientStatistics(c, allOrders, allQuotes);
+      return {
+        ...c,
+        stats
+      };
+    });
+
+    res.json(enriched);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/clients/:id', async (req, res) => {
+  try {
+    const client = await getQuery("SELECT * FROM clients WHERE id = ?", [req.params.id]);
+    if (!client) return res.status(404).json({ error: 'Cliente no encontrado' });
+
+    const [allOrders, allQuotes] = await Promise.all([
+      allQuery("SELECT * FROM orders ORDER BY id DESC"),
+      allQuery("SELECT * FROM quotes ORDER BY id DESC")
+    ]);
+
+    const { clientOrders, clientQuotes, ...stats } = computeClientStatistics(client, allOrders, allQuotes);
+    res.json({
+      ...client,
+      stats,
+      orders: clientOrders.map(o => ({
+        id: o.id,
+        order_number: o.order_number,
+        title: o.title,
+        status: o.status,
+        total_price: o.total_price,
+        estimated_cost: o.estimated_cost,
+        deposit_paid: o.deposit_paid,
+        balance_pending: o.balance_pending,
+        order_date: o.order_date,
+        delivery_date_promised: o.delivery_date_promised
+      })),
+      quotes: clientQuotes.map(q => ({
+        id: q.id,
+        quote_number: q.quote_number,
+        project_title: q.project_title,
+        status: q.status,
+        final_price: q.final_price,
+        total_cost: q.total_cost,
+        date: q.date,
+        rejection_reason: q.rejection_reason
+      }))
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/clients', async (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    if (!name) return res.status(400).json({ error: 'El nombre del cliente es obligatorio.' });
+
+    const validStatuses = new Set(['normal', 'vip', 'no_vender']);
+    const status = validStatuses.has(req.body?.status) ? req.body.status : 'normal';
+
+    const result = await runQuery(
+      `INSERT INTO clients (name, phone, email, address, contact_channel, observations, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+      [
+        name,
+        String(req.body?.phone || '').trim(),
+        String(req.body?.email || '').trim(),
+        String(req.body?.address || '').trim(),
+        String(req.body?.contact_channel || '').trim(),
+        String(req.body?.observations || '').trim(),
+        status
+      ]
+    );
+
+    const created = await getQuery("SELECT * FROM clients WHERE id = ?", [result.lastID]);
+    res.status(201).json(created);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/clients/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const existing = await getQuery("SELECT * FROM clients WHERE id = ?", [id]);
+    if (!existing) return res.status(404).json({ error: 'Cliente no encontrado' });
+
+    const name = String(req.body?.name ?? existing.name).trim();
+    if (!name) return res.status(400).json({ error: 'El nombre del cliente es obligatorio.' });
+
+    const validStatuses = new Set(['normal', 'vip', 'no_vender']);
+    const status = validStatuses.has(req.body?.status) ? req.body.status : (existing.status || 'normal');
+
+    await runQuery(
+      `UPDATE clients
+       SET name=?, phone=?, email=?, address=?, contact_channel=?, observations=?, status=?, updated_at=datetime('now')
+       WHERE id = ?`,
+      [
+        name,
+        String(req.body?.phone ?? existing.phone ?? '').trim(),
+        String(req.body?.email ?? existing.email ?? '').trim(),
+        String(req.body?.address ?? existing.address ?? '').trim(),
+        String(req.body?.contact_channel ?? existing.contact_channel ?? '').trim(),
+        String(req.body?.observations ?? existing.observations ?? '').trim(),
+        status,
+        id
+      ]
+    );
+
+    const updated = await getQuery("SELECT * FROM clients WHERE id = ?", [id]);
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/clients/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    await runQuery("UPDATE orders SET client_id = NULL WHERE client_id = ?", [id]);
+    await runQuery("UPDATE quotes SET client_id = NULL WHERE client_id = ?", [id]);
+    await runQuery("DELETE FROM clients WHERE id = ?", [id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/clients/sync-from-history', async (req, res) => {
+  try {
+    const unlinkedOrders = await allQuery("SELECT * FROM orders WHERE client_id IS NULL ORDER BY id ASC");
+    const unlinkedQuotes = await allQuery("SELECT * FROM quotes WHERE client_id IS NULL ORDER BY id ASC");
+    let linkedOrders = 0;
+    let linkedQuotes = 0;
+
+    for (const o of unlinkedOrders) {
+      if (!String(o.client_name || '').trim()) continue;
+      const cid = await findOrCreateClient({
+        client_name: o.client_name,
+        client_phone: o.client_phone,
+        client_email: o.client_email,
+        client_address: o.client_address,
+        contact_channel: o.contact_channel
+      });
+      if (cid) {
+        await runQuery("UPDATE orders SET client_id = ? WHERE id = ?", [cid, o.id]);
+        linkedOrders++;
+      }
+    }
+
+    for (const q of unlinkedQuotes) {
+      if (!String(q.client_name || '').trim()) continue;
+      const cid = await findOrCreateClient({
+        client_name: q.client_name,
+        client_phone: q.client_phone,
+        client_address: q.client_address,
+        contact_channel: q.contact_channel
+      });
+      if (cid) {
+        await runQuery("UPDATE quotes SET client_id = ? WHERE id = ?", [cid, q.id]);
+        linkedQuotes++;
+      }
+    }
+
+    res.json({ success: true, linkedOrders, linkedQuotes });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
 // 4. SEGUIMIENTO DE PEDIDOS (PIPELINE / KANBAN)
 // ==========================================
 app.get('/api/orders', async (req, res) => {
@@ -1298,7 +1668,8 @@ app.post('/api/orders', async (req, res) => {
       cutlist,
       blueprints,
       contact_channel,
-      source_quote_id
+      source_quote_id,
+      client_id
     } = req.body;
 
     const total = Number(total_price) || 0;
@@ -1306,9 +1677,18 @@ app.post('/api/orders', async (req, res) => {
     const balance = Math.max(0, total - deposit);
     const finalOrderNumber = order_number || `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`;
 
+    const resolvedClientId = await findOrCreateClient({
+      client_id,
+      client_name,
+      client_phone,
+      client_email,
+      client_address,
+      contact_channel
+    });
+
     const result = await runQuery(
-      `INSERT INTO orders (order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, contact_channel, source_quote_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+      `INSERT INTO orders (order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, contact_channel, source_quote_id, client_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
       [
         finalOrderNumber,
         client_name,
@@ -1330,7 +1710,8 @@ app.post('/api/orders', async (req, res) => {
         JSON.stringify(cutlist || []),
         JSON.stringify(blueprints || []),
         String(contact_channel || '').trim(),
-        source_quote_id ? Number(source_quote_id) : null
+        source_quote_id ? Number(source_quote_id) : null,
+        resolvedClientId
       ]
     );
 
@@ -1381,15 +1762,25 @@ app.put('/api/orders/:id', async (req, res) => {
       items,
       cutlist,
       blueprints,
-      contact_channel
+      contact_channel,
+      client_id
     } = req.body;
 
     const total = Number(total_price) || 0;
     const deposit = Number(deposit_paid) || 0;
     const balance = balance_pending !== undefined ? Number(balance_pending) : Math.max(0, total - deposit);
 
+    const resolvedClientId = await findOrCreateClient({
+      client_id,
+      client_name,
+      client_phone,
+      client_email,
+      client_address,
+      contact_channel
+    });
+
     await runQuery(
-      `UPDATE orders SET order_number=?, client_name=?, client_phone=?, client_email=?, client_address=?, title=?, status=?, priority=?, total_price=?, deposit_paid=?, balance_pending=?, estimated_cost=?, order_date=?, delivery_date_promised=?, completion_date=?, notes=?, installation_required=?, items=?, cutlist=?, blueprints=?, contact_channel=?, updated_at=datetime('now')
+      `UPDATE orders SET order_number=?, client_name=?, client_phone=?, client_email=?, client_address=?, title=?, status=?, priority=?, total_price=?, deposit_paid=?, balance_pending=?, estimated_cost=?, order_date=?, delivery_date_promised=?, completion_date=?, notes=?, installation_required=?, items=?, cutlist=?, blueprints=?, contact_channel=?, client_id=?, updated_at=datetime('now')
        WHERE id = ?`,
       [
         order_number,
@@ -1413,6 +1804,7 @@ app.put('/api/orders/:id', async (req, res) => {
         JSON.stringify(cutlist || []),
         JSON.stringify(blueprints || []),
         String(contact_channel || '').trim(),
+        resolvedClientId,
         id
       ]
     );
@@ -3551,7 +3943,8 @@ app.post('/api/quotes', async (req, res) => {
       details,
       notes,
       rejection_reason,
-      contact_channel
+      contact_channel,
+      client_id
     } = req.body;
 
     const finalNumber = quote_number || `COT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
@@ -3565,9 +3958,17 @@ app.post('/api/quotes', async (req, res) => {
       approvedAt = new Date().toISOString().slice(0, 10);
     }
 
+    const resolvedClientId = await findOrCreateClient({
+      client_id,
+      client_name,
+      client_phone,
+      client_address,
+      contact_channel
+    });
+
     const result = await runQuery(
-      `INSERT INTO quotes (quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, rejection_reason, rejected_at, approved_at, contact_channel, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      `INSERT INTO quotes (quote_number, client_name, client_phone, client_address, project_title, date, valid_until, materials_cost, hardware_cost, labor_cost, overhead_cost, total_cost, markup_percent, subtotal, discount_amount, final_price, status, details, notes, rejection_reason, rejected_at, approved_at, contact_channel, client_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
       [
         finalNumber,
         client_name,
@@ -3591,7 +3992,8 @@ app.post('/api/quotes', async (req, res) => {
         rejection_reason || null,
         rejectedAt,
         approvedAt,
-        String(contact_channel || '').trim()
+        String(contact_channel || '').trim(),
+        resolvedClientId
       ]
     );
 
@@ -3724,8 +4126,8 @@ app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
 
     // Crear pedido
     const orderResult = await runQuery(
-      `INSERT INTO orders (order_number, client_name, client_phone, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, contact_channel, source_quote_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'confirmado', 'normal', ?, ?, ?, ?, date('now'), ?, ?, 1, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+      `INSERT INTO orders (order_number, client_name, client_phone, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, contact_channel, source_quote_id, client_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'confirmado', 'normal', ?, ?, ?, ?, date('now'), ?, ?, 1, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
       [
         orderNumber,
         quote.client_name,
@@ -3742,7 +4144,8 @@ app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
         JSON.stringify(details.cutlist || []),
         JSON.stringify([]),
         String(quote.contact_channel || '').trim(),
-        quote.id
+        quote.id,
+        quote.client_id || null
       ]
     );
 

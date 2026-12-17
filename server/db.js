@@ -318,7 +318,23 @@ async function initDatabase() {
     await runQuery(`ALTER TABLE orders ADD COLUMN cut_layout TEXT`);
   } catch (e) {}
 
-  // Migraciones automáticas seguras para canal de contacto y vínculo presupuesto -> pedido
+  // Maestro de Clientes
+  await runQuery(`
+    CREATE TABLE IF NOT EXISTS clients (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      phone TEXT DEFAULT '',
+      email TEXT DEFAULT '',
+      address TEXT DEFAULT '',
+      contact_channel TEXT DEFAULT '',
+      observations TEXT DEFAULT '',
+      status TEXT DEFAULT 'normal', -- 'normal' | 'vip' | 'no_vender'
+      created_at TEXT,
+      updated_at TEXT
+    )
+  `);
+
+  // Migraciones automáticas seguras para canal de contacto, vínculo presupuesto -> pedido y maestro de clientes
   try {
     await runQuery(`ALTER TABLE orders ADD COLUMN contact_channel TEXT DEFAULT ''`);
   } catch (e) {}
@@ -326,8 +342,63 @@ async function initDatabase() {
     await runQuery(`ALTER TABLE orders ADD COLUMN source_quote_id INTEGER`);
   } catch (e) {}
   try {
+    await runQuery(`ALTER TABLE orders ADD COLUMN client_id INTEGER`);
+  } catch (e) {}
+  try {
     await runQuery(`ALTER TABLE quotes ADD COLUMN contact_channel TEXT DEFAULT ''`);
   } catch (e) {}
+  try {
+    await runQuery(`ALTER TABLE quotes ADD COLUMN client_id INTEGER`);
+  } catch (e) {}
+
+  // Sincronización automática inicial: importar clientes desde pedidos/cotizaciones previos si clients está vacío
+  const existingClientsCount = await getQuery("SELECT COUNT(*) as count FROM clients");
+  if ((existingClientsCount?.count || 0) === 0) {
+    const existingOrders = await allQuery("SELECT id, client_name, client_phone, client_email, client_address, contact_channel FROM orders ORDER BY id ASC");
+    const existingQuotes = await allQuery("SELECT id, client_name, client_phone, client_address, contact_channel FROM quotes ORDER BY id ASC");
+
+    const clientCache = new Map();
+    const getNormKey = (name, phone) => {
+      const digits = String(phone || '').replace(/\D/g, '');
+      if (digits.length >= 7) return `tel:${digits.slice(-8)}`;
+      const clean = String(name || '').trim().toLowerCase();
+      return clean ? `name:${clean}` : null;
+    };
+
+    for (const o of existingOrders) {
+      const cleanName = String(o.client_name || '').trim();
+      if (!cleanName) continue;
+      const key = getNormKey(cleanName, o.client_phone);
+      let cid = key ? clientCache.get(key) : null;
+      if (!cid) {
+        const res = await runQuery(
+          `INSERT INTO clients (name, phone, email, address, contact_channel, observations, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, '', 'normal', datetime('now'), datetime('now'))`,
+          [cleanName, o.client_phone || '', o.client_email || '', o.client_address || '', o.contact_channel || '']
+        );
+        cid = res.lastID;
+        if (key) clientCache.set(key, cid);
+      }
+      await runQuery("UPDATE orders SET client_id = ? WHERE id = ?", [cid, o.id]);
+    }
+
+    for (const q of existingQuotes) {
+      const cleanName = String(q.client_name || '').trim();
+      if (!cleanName) continue;
+      const key = getNormKey(cleanName, q.client_phone);
+      let cid = key ? clientCache.get(key) : null;
+      if (!cid) {
+        const res = await runQuery(
+          `INSERT INTO clients (name, phone, email, address, contact_channel, observations, status, created_at, updated_at)
+           VALUES (?, ?, '', ?, ?, '', 'normal', datetime('now'), datetime('now'))`,
+          [cleanName, q.client_phone || '', q.client_address || '', q.contact_channel || '']
+        );
+        cid = res.lastID;
+        if (key) clientCache.set(key, cid);
+      }
+      await runQuery("UPDATE quotes SET client_id = ? WHERE id = ?", [cid, q.id]);
+    }
+  }
 
   await seedInitialData();
 }

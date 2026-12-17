@@ -77,6 +77,14 @@ export const api = {
   deleteProductBlueprint: (id, index) => request(`/products/${id}/blueprint/${index}`, { method: 'DELETE' }),
   saveProductCutLayout: (id, cut_layout) => request(`/products/${id}/cut-layout`, { method: 'PATCH', body: JSON.stringify({ cut_layout }) }),
 
+  // Maestro de Clientes
+  getClients: () => request('/clients'),
+  getClient: (id) => request(`/clients/${id}`),
+  createClient: (data) => request('/clients', { method: 'POST', body: JSON.stringify(data) }),
+  updateClient: (id, data) => request(`/clients/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteClient: (id) => request(`/clients/${id}`, { method: 'DELETE' }),
+  syncClientsFromHistory: () => request('/clients/sync-from-history', { method: 'POST' }),
+
   // Pedidos
   getOrders: () => request('/orders'),
   getOrder: (id) => request(`/orders/${id}`),

@@ -7,6 +7,7 @@ import CostEstimator from './components/CostEstimator';
 import CashFlow from './components/CashFlow';
 import FinancialPosition from './components/FinancialPosition';
 import BusinessIndicators from './components/BusinessIndicators';
+import ClientsMaster from './components/ClientsMaster';
 import MaterialsSettings from './components/MaterialsSettings';
 import PurchasesPlanner from './components/PurchasesPlanner';
 import OverheadCalculator from './components/OverheadCalculator';
@@ -53,6 +54,7 @@ export default function App() {
 
   // Datos del Taller
   const [orders, setOrders] = useState([]);
+  const [clients, setClients] = useState([]);
   const [products, setProducts] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [transactions, setTransactions] = useState([]);
@@ -64,6 +66,7 @@ export default function App() {
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState(null);
   const [cloningProduct, setCloningProduct] = useState(null);
+  const [orderInitialClient, setOrderInitialClient] = useState(null);
 
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
   const [txInitialType, setTxInitialType] = useState('ingreso');
@@ -78,8 +81,9 @@ export default function App() {
   // Cargar todos los datos
   const loadAllData = async () => {
     try {
-      const [ord, prod, mat, tx, setts, fin, pur] = await Promise.all([
+      const [ord, cli, prod, mat, tx, setts, fin, pur] = await Promise.all([
         api.getOrders(),
+        api.getClients(),
         api.getProducts(),
         api.getMaterials(),
         api.getTransactions(),
@@ -89,6 +93,7 @@ export default function App() {
       ]);
 
       setOrders(ord);
+      setClients(cli || []);
       setProducts(prod);
       setMaterials(mat);
       setTransactions(tx);
@@ -159,14 +164,16 @@ export default function App() {
   };
 
   // Handlers para abrir modales
-  const handleOpenNewOrder = (product = null) => {
+  const handleOpenNewOrder = (product = null, client = null) => {
     setEditingOrder(null);
     setCloningProduct(product);
+    setOrderInitialClient(client);
     setIsOrderModalOpen(true);
   };
 
   const handleOpenEditOrder = (order) => {
     setCloningProduct(null);
+    setOrderInitialClient(null);
     setEditingOrder(order);
     setIsOrderModalOpen(true);
   };
@@ -275,6 +282,16 @@ export default function App() {
           />
         )}
 
+        {/* Tab: Maestro de Clientes */}
+        {activeTab === 'clients' && (
+          <ClientsMaster
+            clients={clients}
+            settings={settings}
+            onRefresh={loadAllData}
+            onNewOrderForClient={(client) => handleOpenNewOrder(null, client)}
+          />
+        )}
+
         {/* Tab: Programador de Compras */}
         {activeTab === 'purchases' && (
           <PurchasesPlanner
@@ -304,6 +321,7 @@ export default function App() {
         {activeTab === 'estimator' && (
           <CostEstimator
             materials={materials}
+            clients={clients}
             settings={settings}
             onRefresh={loadAllData}
             onOpenPrintQuote={(quote) => setPrintingQuote(quote)}
@@ -369,11 +387,14 @@ export default function App() {
         <OrderFormModal
           order={editingOrder}
           initialProduct={cloningProduct}
+          initialClient={orderInitialClient}
+          clients={clients}
           settings={settings}
           onClose={() => {
             setIsOrderModalOpen(false);
             setEditingOrder(null);
             setCloningProduct(null);
+            setOrderInitialClient(null);
           }}
           onSave={loadAllData}
         />

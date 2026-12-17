@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
-import { Hammer, X, Calendar, DollarSign, User, MapPin, CreditCard } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Hammer, X, Calendar, DollarSign, User, MapPin, CreditCard, Search, AlertTriangle, Ban, CheckCircle2 } from 'lucide-react';
 import { formatCurrency, ORDER_STATUSES, PAYMENT_METHODS, CONTACT_CHANNELS } from '../utils/formatters';
 import { api } from '../services/api';
 
 export default function OrderFormModal({ 
   order, 
   initialProduct, 
+  initialClient,
+  clients = [],
   settings, 
   onClose, 
   onSave 
@@ -13,13 +15,22 @@ export default function OrderFormModal({
   const currency = settings?.currency_symbol || '$';
   const isEditing = !!order;
 
+  const initialMatchedClient = useMemo(() => {
+    if (initialClient) return initialClient;
+    if (order?.client_id) {
+      return (clients || []).find(c => Number(c.id) === Number(order.client_id)) || null;
+    }
+    return null;
+  }, [initialClient, order, clients]);
+
   const [formData, setFormData] = useState({
     order_number: order?.order_number || `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`,
-    client_name: order?.client_name || '',
-    client_phone: order?.client_phone || '',
-    client_email: order?.client_email || '',
-    client_address: order?.client_address || '',
-    contact_channel: order?.contact_channel || '',
+    client_id: order?.client_id || initialClient?.id || null,
+    client_name: order?.client_name || initialClient?.name || '',
+    client_phone: order?.client_phone || initialClient?.phone || '',
+    client_email: order?.client_email || initialClient?.email || '',
+    client_address: order?.client_address || initialClient?.address || '',
+    contact_channel: order?.contact_channel || initialClient?.contact_channel || '',
     title: order?.title || (initialProduct ? initialProduct.name : ''),
     status: order?.status || 'confirmado',
     priority: order?.priority || 'normal',
@@ -35,7 +46,41 @@ export default function OrderFormModal({
     blueprints: order?.blueprints || (initialProduct ? initialProduct.blueprints : [])
   });
 
+  const [clientSearch, setClientSearch] = useState('');
+  const [showClientDropdown, setShowClientDropdown] = useState(false);
+  const [selectedClientObj, setSelectedClientObj] = useState(initialMatchedClient);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const matchedClients = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    const list = clients || [];
+    if (!q) return list.slice(0, 8);
+    return list.filter(c =>
+      String(c.name || '').toLowerCase().includes(q) ||
+      String(c.phone || '').toLowerCase().includes(q) ||
+      String(c.address || '').toLowerCase().includes(q)
+    ).slice(0, 8);
+  }, [clients, clientSearch]);
+
+  const handlePickClient = (client) => {
+    setSelectedClientObj(client);
+    setFormData(prev => ({
+      ...prev,
+      client_id: client.id,
+      client_name: client.name || prev.client_name,
+      client_phone: client.phone || '',
+      client_email: client.email || '',
+      client_address: client.address || '',
+      contact_channel: client.contact_channel || prev.contact_channel
+    }));
+    setClientSearch('');
+    setShowClientDropdown(false);
+  };
+
+  const handleUnlinkClient = () => {
+    setSelectedClientObj(null);
+    setFormData(prev => ({ ...prev, client_id: null }));
+  };
 
   const balance = Math.max(0, (Number(formData.total_price) || 0) - (Number(formData.deposit_paid) || 0));
 
@@ -146,9 +191,108 @@ export default function OrderFormModal({
 
           {/* Datos del Cliente */}
           <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
-            <h3 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Datos del Cliente
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                Datos del Cliente
+              </h3>
+              {selectedClientObj && (
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                    <CheckCircle2 className="w-3 h-3" /> Registrado en Maestro
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleUnlinkClient}
+                    className="text-slate-500 hover:text-slate-800 underline font-semibold cursor-pointer"
+                  >
+                    Cambiar / Nuevo
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Buscador de Clientes Registrados */}
+            {(clients || []).length > 0 && (
+              <div className="relative">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    placeholder="Buscar cliente ya registrado por nombre, teléfono o dirección..."
+                    value={clientSearch}
+                    onFocus={() => setShowClientDropdown(true)}
+                    onBlur={() => setTimeout(() => setShowClientDropdown(false), 180)}
+                    onChange={(e) => {
+                      setClientSearch(e.target.value);
+                      setShowClientDropdown(true);
+                    }}
+                    className="w-full pl-8 pr-3 py-2 text-xs border border-amber-300 rounded-lg bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+
+                {showClientDropdown && matchedClients.length > 0 && (
+                  <div className="absolute left-0 right-0 mt-1 bg-white border border-slate-300 rounded-xl shadow-xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                    {matchedClients.map(c => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handlePickClient(c);
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-amber-50/70 transition-colors cursor-pointer flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate flex items-center gap-1.5">
+                            <span>{c.name}</span>
+                            {c.status === 'no_vender' && (
+                              <span className="text-[10px] font-black px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 border border-rose-300">
+                                🚫 NO VENDER
+                              </span>
+                            )}
+                            {c.status !== 'no_vender' && String(c.observations || '').trim() && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                ⚠️ Con obs.
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {[c.phone, c.address].filter(Boolean).join(' • ') || 'Sin datos adicionales'}
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-bold text-amber-700 shrink-0">Elegir</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Alerta inmediata si el cliente seleccionado tiene Observaciones o NO VENDER */}
+            {selectedClientObj && (selectedClientObj.status === 'no_vender' || String(selectedClientObj.observations || '').trim()) && (
+              <div className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                selectedClientObj.status === 'no_vender'
+                  ? 'bg-rose-50 border-rose-300 text-rose-900'
+                  : 'bg-amber-50 border-amber-300 text-amber-900'
+              }`}>
+                {selectedClientObj.status === 'no_vender' ? (
+                  <Ban className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black uppercase tracking-wider block">
+                    {selectedClientObj.status === 'no_vender'
+                      ? '🚫 ALERTA: CLIENTE MARCADO COMO NO VENDER'
+                      : '⚠️ Observaciones del Cliente'}
+                  </span>
+                  <p className="font-bold mt-0.5 break-words">
+                    {selectedClientObj.observations || 'Este cliente fue marcado como NO VENDER en tu Maestro de Clientes.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Nombre Completo</label>

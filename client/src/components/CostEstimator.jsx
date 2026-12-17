@@ -24,13 +24,16 @@ import {
   Tag,
   Save,
   RotateCcw,
-  Pencil
+  Pencil,
+  Ban,
+  AlertTriangle
 } from 'lucide-react';
 import { formatCurrency, formatDate, QUOTE_STATUSES, REJECTION_REASONS, CONTACT_CHANNELS, getContactChannelLabel } from '../utils/formatters';
 import { api } from '../services/api';
 
 export default function CostEstimator({ 
   materials, 
+  clients = [],
   settings, 
   onRefresh, 
   onOpenPrintQuote 
@@ -49,6 +52,10 @@ export default function CostEstimator({
   const [activeView, setActiveView] = useState('calculator');
 
   // Datos del Cliente y Proyecto
+  const [clientId, setClientId] = useState(null);
+  const [selectedClientObj, setSelectedClientObj] = useState(null);
+  const [clientSearch, setClientSearch] = useState('');
+  const [showClientDropdown, setShowClientDropdown] = useState(false);
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
   const [clientAddress, setClientAddress] = useState('');
@@ -298,6 +305,7 @@ export default function CostEstimator({
       const quoteNumber = `COT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
       const saved = await api.createQuote({
         quote_number: quoteNumber,
+        client_id: clientId,
         client_name: clientName,
         client_phone: clientPhone,
         client_address: clientAddress,
@@ -355,6 +363,7 @@ export default function CostEstimator({
       const orderNumber = `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`;
       await api.createOrder({
         order_number: orderNumber,
+        client_id: clientId || savedQuote.client_id || null,
         client_name: clientName,
         client_phone: clientPhone,
         client_address: clientAddress,
@@ -465,6 +474,12 @@ export default function CostEstimator({
 
   // Cargar datos de un presupuesto en el cotizador interactivo
   const handleLoadQuoteIntoCalculator = (quote) => {
+    setClientId(quote.client_id || null);
+    setSelectedClientObj(
+      quote.client_id
+        ? ((clients || []).find(c => Number(c.id) === Number(quote.client_id)) || null)
+        : null
+    );
     setClientName(quote.client_name || '');
     setClientPhone(quote.client_phone || '');
     setClientAddress(quote.client_address || '');
@@ -688,10 +703,126 @@ export default function CostEstimator({
             <div className="lg:col-span-2 space-y-6">
               
               {/* 1. Datos del Cliente y Proyecto */}
-              <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
-                <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                  1. Datos del Cliente & Proyecto
-                </h2>
+              <div className="bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                    1. Datos del Cliente & Proyecto
+                  </h2>
+                  {selectedClientObj && (
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                        <CheckCircle2 className="w-3 h-3" /> Cliente del Maestro
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClientId(null);
+                          setSelectedClientObj(null);
+                        }}
+                        className="text-slate-500 hover:text-slate-800 underline font-semibold cursor-pointer"
+                      >
+                        Cambiar / Nuevo
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {(clients || []).length > 0 && (
+                  <div className="relative">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        placeholder="Buscar cliente ya registrado por nombre, teléfono o dirección..."
+                        value={clientSearch}
+                        onFocus={() => setShowClientDropdown(true)}
+                        onBlur={() => setTimeout(() => setShowClientDropdown(false), 180)}
+                        onChange={(e) => {
+                          setClientSearch(e.target.value);
+                          setShowClientDropdown(true);
+                        }}
+                        className="w-full pl-8 pr-3 py-2 text-xs border border-amber-300 rounded-lg bg-slate-50 focus:bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                    {showClientDropdown && (() => {
+                      const q = clientSearch.trim().toLowerCase();
+                      const matches = (clients || []).filter(c =>
+                        !q ||
+                        String(c.name || '').toLowerCase().includes(q) ||
+                        String(c.phone || '').toLowerCase().includes(q) ||
+                        String(c.address || '').toLowerCase().includes(q)
+                      ).slice(0, 8);
+                      if (matches.length === 0) return null;
+                      return (
+                        <div className="absolute left-0 right-0 mt-1 bg-white border border-slate-300 rounded-xl shadow-xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                          {matches.map(c => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setClientId(c.id);
+                                setSelectedClientObj(c);
+                                setClientName(c.name || '');
+                                setClientPhone(c.phone || '');
+                                setClientAddress(c.address || '');
+                                if (c.contact_channel) setContactChannel(c.contact_channel);
+                                setClientSearch('');
+                                setShowClientDropdown(false);
+                              }}
+                              className="w-full text-left px-3 py-2 hover:bg-amber-50/70 transition-colors cursor-pointer flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 truncate flex items-center gap-1.5">
+                                  <span>{c.name}</span>
+                                  {c.status === 'no_vender' && (
+                                    <span className="text-[10px] font-black px-1.5 rounded bg-rose-50 text-rose-700 border border-rose-300">
+                                      🚫 NO VENDER
+                                    </span>
+                                  )}
+                                  {c.status !== 'no_vender' && String(c.observations || '').trim() && (
+                                    <span className="text-[10px] font-bold px-1.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                      ⚠️ Obs.
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-500 truncate">
+                                  {[c.phone, c.address].filter(Boolean).join(' • ') || 'Sin datos adicionales'}
+                                </div>
+                              </div>
+                              <span className="text-[10px] font-bold text-amber-700 shrink-0">Elegir</span>
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {selectedClientObj && (selectedClientObj.status === 'no_vender' || String(selectedClientObj.observations || '').trim()) && (
+                  <div className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                    selectedClientObj.status === 'no_vender'
+                      ? 'bg-rose-50 border-rose-300 text-rose-900'
+                      : 'bg-amber-50 border-amber-300 text-amber-900'
+                  }`}>
+                    {selectedClientObj.status === 'no_vender' ? (
+                      <Ban className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-black uppercase tracking-wider block">
+                        {selectedClientObj.status === 'no_vender'
+                          ? '🚫 ALERTA: CLIENTE MARCADO COMO NO VENDER'
+                          : '⚠️ Observaciones del Cliente'}
+                      </span>
+                      <p className="font-bold mt-0.5 break-words">
+                        {selectedClientObj.observations || 'Este cliente fue marcado como NO VENDER en tu Maestro de Clientes.'}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Nombre del Cliente *</label>
