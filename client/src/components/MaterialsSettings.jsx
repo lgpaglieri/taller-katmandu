@@ -19,10 +19,14 @@ import {
   Database,
   Cloud,
   RefreshCw,
-  HardDrive
+  HardDrive,
+  Sparkles,
+  HelpCircle,
+  AlertCircle
 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 import { api } from '../services/api';
+import { generateMaterialCode, normalizeSku, SKU_GUIDE_MATERIALS } from '../utils/skuGenerator';
 
 export default function MaterialsSettings({ 
   materials, 
@@ -37,6 +41,8 @@ export default function MaterialsSettings({
   // Modal / Edición de Material
   const [isMaterialModalOpen, setIsMaterialModalOpen] = useState(false);
   const [editingMaterial, setEditingMaterial] = useState(null);
+  const [codeManuallyEdited, setCodeManuallyEdited] = useState(false);
+  const [showSkuGuide, setShowSkuGuide] = useState(false);
   const [materialForm, setMaterialForm] = useState({
     code: '',
     name: '',
@@ -165,17 +171,55 @@ export default function MaterialsSettings({
     return matchesCat && matchesSearch;
   });
 
+  const getOtherMaterialCodes = (excludeId = null) =>
+    (materials || [])
+      .filter(m => !excludeId || m.id !== excludeId)
+      .map(m => m.code)
+      .filter(Boolean);
+
+  const normalizedCurrentCode = normalizeSku(materialForm.code || '');
+  const duplicateMaterial = normalizedCurrentCode
+    ? (materials || []).find(
+        m => (!editingMaterial || m.id !== editingMaterial.id) && normalizeSku(m.code || '') === normalizedCurrentCode
+      )
+    : null;
+
+  const updateMaterialFieldWithAutoSku = (patch) => {
+    setMaterialForm(prev => {
+      const next = { ...prev, ...patch };
+      if (!editingMaterial && !codeManuallyEdited) {
+        next.code = generateMaterialCode(
+          { category: next.category, name: next.name, dimensions: next.dimensions },
+          getOtherMaterialCodes(null)
+        );
+      }
+      return next;
+    });
+  };
+
+  const handleAutoGenerateMaterialCode = () => {
+    const suggested = generateMaterialCode(
+      { category: materialForm.category, name: materialForm.name, dimensions: materialForm.dimensions },
+      getOtherMaterialCodes(editingMaterial?.id || null)
+    );
+    setMaterialForm(prev => ({ ...prev, code: suggested }));
+    setCodeManuallyEdited(false);
+  };
+
   // Abrir modal crear material
   const handleOpenCreateMaterial = () => {
     setEditingMaterial(null);
+    setCodeManuallyEdited(false);
+    setShowSkuGuide(false);
+    const defaultDims = '2750 x 1830 x 18 mm';
     setMaterialForm({
-      code: `MAT-${Date.now().toString().slice(-4)}`,
+      code: generateMaterialCode({ category: 'placas', name: '', dimensions: defaultDims }, getOtherMaterialCodes(null)),
       name: '',
       category: 'placas',
       unit: 'placa',
       unit_cost: 0,
       supplier: '',
-      dimensions: '2750 x 1830 x 18 mm',
+      dimensions: defaultDims,
       stock_quantity: 0,
       min_stock: 0,
       notes: ''
@@ -186,6 +230,8 @@ export default function MaterialsSettings({
   // Abrir modal editar material
   const handleOpenEditMaterial = (m) => {
     setEditingMaterial(m);
+    setCodeManuallyEdited(true);
+    setShowSkuGuide(false);
     setMaterialForm({
       code: m.code || '',
       name: m.name || '',
@@ -204,12 +250,20 @@ export default function MaterialsSettings({
   // Guardar material
   const handleSaveMaterial = async (e) => {
     e.preventDefault();
+    if (duplicateMaterial) {
+      alert(`El código "${normalizedCurrentCode}" ya está usado por "${duplicateMaterial.name}". Elegí otro código o tocá Autogenerar.`);
+      return;
+    }
     try {
+      const payload = {
+        ...materialForm,
+        code: normalizeSku(materialForm.code || '')
+      };
       if (editingMaterial) {
-        await api.updateMaterial(editingMaterial.id, materialForm);
+        await api.updateMaterial(editingMaterial.id, payload);
         alert('Material actualizado correctamente');
       } else {
-        await api.createMaterial(materialForm);
+        await api.createMaterial(payload);
         alert('Material agregado correctamente');
       }
       setIsMaterialModalOpen(false);
@@ -908,13 +962,74 @@ export default function MaterialsSettings({
 
             <form onSubmit={handleSaveMaterial} className="mt-4 space-y-3">
               <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-bold text-slate-700">Código / SKU de Taller</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowSkuGuide(prev => !prev)}
+                    className="text-[11px] font-semibold text-amber-700 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <HelpCircle className="w-3 h-3" />
+                    {showSkuGuide ? 'Ocultar guía' : 'Guía de códigos'}
+                  </button>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Ej: PLA-MDF-FAP-JAD-18"
+                    value={materialForm.code}
+                    onChange={(e) => {
+                      setCodeManuallyEdited(true);
+                      setMaterialForm({ ...materialForm, code: e.target.value.toUpperCase() });
+                    }}
+                    className={`flex-1 min-w-0 text-xs p-2 border rounded-lg font-mono font-bold uppercase ${
+                      duplicateMaterial
+                        ? 'border-rose-400 bg-rose-50/60 text-rose-800'
+                        : 'border-slate-300 bg-slate-50/70 text-slate-900'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAutoGenerateMaterialCode}
+                    className="px-2.5 py-2 text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                    title="Generar código sugerido según categoría, nombre y dimensiones"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                    Autogenerar
+                  </button>
+                </div>
+                {duplicateMaterial && (
+                  <p className="mt-1 text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Código repetido con "{duplicateMaterial.name}".
+                  </p>
+                )}
+                {showSkuGuide && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-[11px]">
+                    <div className="font-bold text-slate-800">Nomenclatura KMND por familia:</div>
+                    <div className="space-y-1">
+                      {SKU_GUIDE_MATERIALS.map(item => (
+                        <div key={item.family} className="flex items-center justify-between gap-2 text-[10px]">
+                          <span className="font-bold text-slate-700 shrink-0">{item.family}:</span>
+                          <span className="font-mono text-slate-600 truncate" title={item.format}>{item.example}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-slate-500 pt-1 border-t border-slate-200">
+                      Tip: placas y tapacantos comparten las 3 letras de color (ej. <span className="font-mono font-bold">JAD</span>) para encontrarlos juntos.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Nombre del Insumo / Tablero</label>
                 <input
                   type="text"
                   required
-                  placeholder="Ej: Melamina Paraíso 18mm"
+                  placeholder="Ej: Melamina MDF Faplac Jade 18mm"
                   value={materialForm.name}
-                  onChange={(e) => setMaterialForm({ ...materialForm, name: e.target.value })}
+                  onChange={(e) => updateMaterialFieldWithAutoSku({ name: e.target.value })}
                   className="w-full text-xs p-2 border border-slate-300 rounded-lg font-semibold"
                 />
               </div>
@@ -924,7 +1039,7 @@ export default function MaterialsSettings({
                   <label className="block text-xs font-bold text-slate-700 mb-1">Categoría</label>
                   <select
                     value={materialForm.category}
-                    onChange={(e) => setMaterialForm({ ...materialForm, category: e.target.value })}
+                    onChange={(e) => updateMaterialFieldWithAutoSku({ category: e.target.value })}
                     className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
                   >
                     <option value="placas">Placa / Melamina</option>
@@ -986,7 +1101,7 @@ export default function MaterialsSettings({
                   type="text"
                   placeholder="Ej: 2750 x 1830 x 18 mm o Rollo de 50m"
                   value={materialForm.dimensions}
-                  onChange={(e) => setMaterialForm({ ...materialForm, dimensions: e.target.value })}
+                  onChange={(e) => updateMaterialFieldWithAutoSku({ dimensions: e.target.value })}
                   className="w-full text-xs p-2 border border-slate-300 rounded-lg"
                 />
               </div>

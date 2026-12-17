@@ -19,6 +19,12 @@ const {
   backupsDir
 } = require('./db');
 
+const {
+  normalizeSku,
+  generateMaterialCode,
+  generateProductCode
+} = require('./skuGenerator');
+
 function safeJsonParse(raw, fallback) {
   if (!raw) return fallback;
   if (typeof raw !== 'string') return raw;
@@ -27,6 +33,30 @@ function safeJsonParse(raw, fallback) {
   } catch {
     return fallback;
   }
+}
+
+async function getNextSequentialDocNumber(table, column, prefix) {
+  const allowed = {
+    orders: 'order_number',
+    quotes: 'quote_number'
+  };
+  if (allowed[table] !== column) {
+    throw new Error('Tabla/columna inválida para correlativo');
+  }
+  const rows = await allQuery(
+    `SELECT ${column} AS doc_num FROM ${table} WHERE ${column} LIKE ?`,
+    [`${prefix}%`]
+  );
+  const re = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)$`);
+  let maxSeq = 0;
+  for (const r of rows) {
+    const m = String(r.doc_num || '').trim().match(re);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (!isNaN(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
 }
 
 const app = express();
@@ -989,7 +1019,18 @@ app.get('/api/materials', async (req, res) => {
 app.post('/api/materials', async (req, res) => {
   try {
     const { code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes } = req.body;
-    const finalCode = code || `MAT-${Date.now().toString().slice(-4)}`;
+    const existingRows = await allQuery("SELECT code FROM materials WHERE code IS NOT NULL AND code != ''");
+    const existingCodes = existingRows.map(r => r.code);
+    const cleanedCode = normalizeSku(code || '');
+    const finalCode = cleanedCode || generateMaterialCode({ category: category || 'placas', name, dimensions }, existingCodes);
+
+    const dup = await getQuery("SELECT id, name FROM materials WHERE UPPER(TRIM(code)) = UPPER(?)", [finalCode]);
+    if (dup) {
+      return res.status(409).json({
+        error: `El código "${finalCode}" ya está usado por "${dup.name}". Elegí otro código o usá Autogenerar.`
+      });
+    }
+
     const result = await runQuery(
       `INSERT INTO materials (code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
@@ -1005,11 +1046,29 @@ app.post('/api/materials', async (req, res) => {
 app.put('/api/materials/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const existing = await getQuery("SELECT * FROM materials WHERE id = ?", [id]);
+    if (!existing) return res.status(404).json({ error: 'Material no encontrado' });
+
     const { code, name, category, unit, unit_cost, supplier, dimensions, stock_quantity, min_stock, notes } = req.body;
+    const otherRows = await allQuery("SELECT code FROM materials WHERE id != ? AND code IS NOT NULL AND code != ''", [id]);
+    const otherCodes = otherRows.map(r => r.code);
+    const cleanedCode = normalizeSku(code !== undefined ? code : (existing.code || ''));
+    const finalCode = cleanedCode || generateMaterialCode(
+      { category: category || existing.category, name: name ?? existing.name, dimensions: dimensions ?? existing.dimensions },
+      otherCodes
+    );
+
+    const dup = await getQuery("SELECT id, name FROM materials WHERE UPPER(TRIM(code)) = UPPER(?) AND id != ?", [finalCode, id]);
+    if (dup) {
+      return res.status(409).json({
+        error: `El código "${finalCode}" ya está usado por "${dup.name}". Elegí otro código o usá Autogenerar.`
+      });
+    }
+
     await runQuery(
       `UPDATE materials SET code=?, name=?, category=?, unit=?, unit_cost=?, supplier=?, dimensions=?, stock_quantity=?, min_stock=?, notes=?, updated_at=datetime('now')
        WHERE id = ?`,
-      [code, name, category, unit, Number(unit_cost) || 0, supplier, dimensions, Number(stock_quantity) || 0, Number(min_stock) || 0, notes, id]
+      [finalCode, name, category, unit, Number(unit_cost) || 0, supplier, dimensions, Number(stock_quantity) || 0, Number(min_stock) || 0, notes, id]
     );
     const updated = await getQuery("SELECT * FROM materials WHERE id = ?", [id]);
     res.json(updated);
@@ -1084,7 +1143,17 @@ app.post('/api/products', async (req, res) => {
       cutlist,
       fittings
     } = req.body;
-    const finalCode = code || `PRD-${Date.now().toString().slice(-4)}`;
+    const existingProdRows = await allQuery("SELECT code FROM products WHERE code IS NOT NULL AND code != ''");
+    const existingProdCodes = existingProdRows.map(r => r.code);
+    const cleanedProdCode = normalizeSku(code || '');
+    const finalCode = cleanedProdCode || generateProductCode({ category, name }, existingProdCodes);
+
+    const dupProd = await getQuery("SELECT id, name FROM products WHERE UPPER(TRIM(code)) = UPPER(?)", [finalCode]);
+    if (dupProd) {
+      return res.status(409).json({
+        error: `El código "${finalCode}" ya está usado por "${dupProd.name}". Elegí otro SKU o usá Autogenerar.`
+      });
+    }
     const result = await runQuery(
       `INSERT INTO products (code, name, category, description, dimensions, estimated_hours, base_cost, sale_price, materials_cost, overhead_cost, labor_cost, markup_percent, images, blueprints, cutlist, fittings, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
@@ -1150,6 +1219,21 @@ app.put('/api/products/:id', async (req, res) => {
       return safeFilename ? { ...item, filename: safeFilename } : item;
     });
 
+    const otherProdRows = await allQuery("SELECT code FROM products WHERE id != ? AND code IS NOT NULL AND code != ''", [id]);
+    const otherProdCodes = otherProdRows.map(r => r.code);
+    const cleanedProdCode = normalizeSku(code !== undefined ? code : (existing.code || ''));
+    const finalProdCode = cleanedProdCode || generateProductCode(
+      { category: category ?? existing.category, name: name ?? existing.name },
+      otherProdCodes
+    );
+
+    const dupProd = await getQuery("SELECT id, name FROM products WHERE UPPER(TRIM(code)) = UPPER(?) AND id != ?", [finalProdCode, id]);
+    if (dupProd) {
+      return res.status(409).json({
+        error: `El código "${finalProdCode}" ya está usado por "${dupProd.name}". Elegí otro SKU o usá Autogenerar.`
+      });
+    }
+
     const finalImages = images !== undefined ? JSON.stringify(sanitizeFileList(images)) : (existing.images || '[]');
     const finalBlueprints = blueprints !== undefined ? JSON.stringify(sanitizeFileList(blueprints)) : (existing.blueprints || '[]');
     const finalCutlist = cutlist !== undefined ? JSON.stringify(cutlist || []) : (existing.cutlist || '[]');
@@ -1158,7 +1242,7 @@ app.put('/api/products/:id', async (req, res) => {
       `UPDATE products SET code=?, name=?, category=?, description=?, dimensions=?, estimated_hours=?, base_cost=?, sale_price=?, materials_cost=?, overhead_cost=?, labor_cost=?, markup_percent=?, images=?, blueprints=?, cutlist=?, fittings=?, updated_at=datetime('now')
        WHERE id = ?`,
       [
-        code ?? existing.code,
+        finalProdCode,
         name ?? existing.name,
         category ?? existing.category,
         description ?? existing.description,
@@ -1723,8 +1807,11 @@ app.post('/api/orders', async (req, res) => {
     const total = Number(total_price) || 0;
     const deposit = Number(deposit_paid) || 0;
     const balance = Math.max(0, total - deposit);
-    const finalOrderNumber = order_number || `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`;
     const todayAr = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
+    const shortYear = todayAr.slice(2, 4);
+    const finalOrderNumber = (order_number && String(order_number).trim())
+      ? String(order_number).trim().toUpperCase()
+      : await getNextSequentialDocNumber('orders', 'order_number', `TK-${shortYear}-`);
 
     const resolvedClientId = await findOrCreateClient({
       client_id,
@@ -4091,7 +4178,11 @@ app.post('/api/quotes', async (req, res) => {
       client_id
     } = req.body;
 
-    const finalNumber = quote_number || `COT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+    const todayArQuote = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
+    const quoteShortYear = todayArQuote.slice(2, 4);
+    const finalNumber = (quote_number && String(quote_number).trim())
+      ? String(quote_number).trim().toUpperCase()
+      : await getNextSequentialDocNumber('quotes', 'quote_number', `PRE-${quoteShortYear}-`);
     const finalStatus = status || 'enviado';
     let rejectedAt = null;
     let approvedAt = null;
@@ -4302,7 +4393,7 @@ app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
     }
 
     const todayAr = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
-    const orderNumber = `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+    const orderNumber = await getNextSequentialDocNumber('orders', 'order_number', `TK-${todayAr.slice(2, 4)}-`);
     const details = quote.details ? JSON.parse(quote.details) : {};
     const totalPrice = Number(quote.final_price) || 0;
     const depositPaid = req.body?.deposit_paid !== undefined && req.body?.deposit_paid !== ''

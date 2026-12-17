@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { confirmAction } from '../utils/feedback';
+import { formatClientCode } from '../utils/skuGenerator';
 import {
   formatCurrency,
   formatDate,
@@ -95,6 +96,7 @@ export default function ClientsMaster({
 
       if (!q) return true;
       return (
+        formatClientCode(c.id).toLowerCase().includes(q) ||
         String(c.name || '').toLowerCase().includes(q) ||
         String(c.phone || '').toLowerCase().includes(q) ||
         String(c.address || '').toLowerCase().includes(q) ||
@@ -504,9 +506,14 @@ export default function ClientsMaster({
                     {/* Nombre + Badges */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h3 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
-                          {client.name}
-                        </h3>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                            {formatClientCode(client.id)}
+                          </span>
+                          <h3 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                            {client.name}
+                          </h3>
+                        </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
                           {renderStatusBadge(client.status)}
                           {client.contact_channel && (
@@ -638,6 +645,9 @@ export default function ClientsMaster({
                     {/* 2. IDENTIDAD DEL CLIENTE */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                          {formatClientCode(client.id)}
+                        </span>
                         <h3 className="text-base font-black text-slate-900">{client.name}</h3>
                         {renderStatusBadge(client.status)}
                         {client.contact_channel && (

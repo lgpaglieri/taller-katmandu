@@ -22,10 +22,12 @@ import {
   Factory,
   Calculator,
   Percent,
-  TrendingUp
+  TrendingUp,
+  HelpCircle
 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 import { api } from '../services/api';
+import { generateProductCode, normalizeSku, SKU_GUIDE_PRODUCTS } from '../utils/skuGenerator';
 import ImportCutlistModal from './ImportCutlistModal';
 
 export default function Catalog({ 
@@ -56,6 +58,8 @@ export default function Catalog({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [uploadingBlueprint, setUploadingBlueprint] = useState(false);
+  const [codeManuallyEdited, setCodeManuallyEdited] = useState(false);
+  const [showSkuGuide, setShowSkuGuide] = useState(false);
 
   // Formulario de edición/creación
   const [formData, setFormData] = useState({
@@ -143,15 +147,52 @@ export default function Catalog({
     return matchesSearch && matchesCat;
   });
 
+  const getOtherProductCodes = (excludeId = null) =>
+    (products || [])
+      .filter(p => !excludeId || p.id !== excludeId)
+      .map(p => p.code)
+      .filter(Boolean);
+
+  const normalizedProductCode = normalizeSku(formData.code || '');
+  const duplicateProduct = normalizedProductCode
+    ? (products || []).find(
+        p => (!editingProduct || p.id !== editingProduct.id) && normalizeSku(p.code || '') === normalizedProductCode
+      )
+    : null;
+
+  const updateProductFieldWithAutoSku = (patch) => {
+    setFormData(prev => {
+      const next = { ...prev, ...patch };
+      if (!editingProduct && !codeManuallyEdited) {
+        next.code = generateProductCode(
+          { category: next.category, name: next.name },
+          getOtherProductCodes(null)
+        );
+      }
+      return next;
+    });
+  };
+
+  const handleAutoGenerateProductCode = () => {
+    const suggested = generateProductCode(
+      { category: formData.category, name: formData.name },
+      getOtherProductCodes(editingProduct?.id || null)
+    );
+    setFormData(prev => ({ ...prev, code: suggested }));
+    setCodeManuallyEdited(false);
+  };
+
   // Abrir modal de creación
   const handleOpenCreate = () => {
     refreshOverheadRate(true);
     setEditingProduct(null);
+    setCodeManuallyEdited(false);
+    setShowSkuGuide(false);
     const initialHours = 12;
     const initialMatCost = 0;
     const snap = computeCostSnapshot(initialHours, initialMatCost, false, defaultMarkup);
     setFormData({
-      code: `PRD-${Date.now().toString().slice(-4)}`,
+      code: generateProductCode({ category: 'Cocinas', name: '' }, getOtherProductCodes(null)),
       name: '',
       category: 'Cocinas',
       description: '',
@@ -179,6 +220,8 @@ export default function Catalog({
   const handleOpenEdit = (p) => {
     refreshOverheadRate(true);
     setEditingProduct(p);
+    setCodeManuallyEdited(true);
+    setShowSkuGuide(false);
     const hours = Number(p.estimated_hours) || 0;
     const savedOverhead = Math.round(hours * hourlyOverheadRate);
     const hasSavedMaterials = Number(p.materials_cost) > 0 || Number(p.overhead_cost) > 0;
@@ -283,8 +326,13 @@ export default function Catalog({
   // Guardar producto
   const handleSaveProduct = async (e) => {
     e.preventDefault();
+    if (duplicateProduct) {
+      alert(`El código "${normalizedProductCode}" ya está usado por "${duplicateProduct.name}". Elegí otro SKU o tocá Auto.`);
+      return;
+    }
     const payload = {
       ...formData,
+      code: normalizeSku(formData.code || ''),
       estimated_hours: editorHours,
       materials_cost: editorMaterialsCost,
       overhead_cost: editorOverheadCost,
@@ -847,27 +895,79 @@ export default function Catalog({
               {/* Datos Básicos */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Código</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.code}
-                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                    className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 font-mono"
-                  />
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <label className="block text-xs font-bold text-slate-700">Código / SKU</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowSkuGuide(prev => !prev)}
+                      className="text-[11px] font-semibold text-amber-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <HelpCircle className="w-3 h-3" />
+                      Guía
+                    </button>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      required
+                      placeholder="KM-TOC-001"
+                      value={formData.code}
+                      onChange={(e) => {
+                        setCodeManuallyEdited(true);
+                        setFormData({ ...formData, code: e.target.value.toUpperCase() });
+                      }}
+                      className={`flex-1 min-w-0 text-xs p-2 border rounded-lg focus:ring-2 focus:ring-amber-500 font-mono font-bold uppercase ${
+                        duplicateProduct
+                          ? 'border-rose-400 bg-rose-50/60 text-rose-800'
+                          : 'border-slate-300'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAutoGenerateProductCode}
+                      className="px-2 py-2 text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                      title="Autogenerar SKU de catálogo KM-[TIPO]-[NNN]"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                      Auto
+                    </button>
+                  </div>
+                  {duplicateProduct && (
+                    <p className="mt-1 text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      Repetido con "{duplicateProduct.name}".
+                    </p>
+                  )}
                 </div>
                 <div className="md:col-span-2">
                   <label className="block text-xs font-bold text-slate-700 mb-1">Nombre del Mueble</label>
                   <input
                     type="text"
                     required
-                    placeholder="Ej: Bajo Mesada 1.40m 2 Cajones + 1 Puerta"
+                    placeholder="Ej: Mueble Tocadiscos 120cm o Bajo Mesada 1.40m"
                     value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    onChange={(e) => updateProductFieldWithAutoSku({ name: e.target.value })}
                     className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 font-semibold"
                   />
                 </div>
               </div>
+
+              {showSkuGuide && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800">Estructura Catálogo KMND: <span className="font-mono text-amber-800">KM-[TIPO]-[NNN]</span></span>
+                    <span className="text-[10px] text-slate-500">Con variante comercial: <span className="font-mono font-bold">KM-TOC-001-120-JAD</span></span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
+                    {SKU_GUIDE_PRODUCTS.map(item => (
+                      <div key={item.type} className="bg-white border border-slate-200 rounded-lg px-2 py-1">
+                        <span className="font-mono font-bold text-slate-900">{item.type}</span>
+                        <span className="text-slate-500 block truncate">{item.desc}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
@@ -877,7 +977,7 @@ export default function Catalog({
                     required
                     placeholder="Ej: Cocinas, Comedores, Livings..."
                     value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                    onChange={(e) => updateProductFieldWithAutoSku({ category: e.target.value })}
                     className="w-full text-xs p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
