@@ -32,7 +32,8 @@ import {
   MessageSquare,
   FileCheck,
   X,
-  RotateCcw
+  RotateCcw,
+  Edit
 } from 'lucide-react';
 import { formatCurrency, formatDate, ORDER_STATUSES, REJECTION_REASONS, PAYMENT_METHODS, getDeliveryUrgency, getContactChannelLabel } from '../utils/formatters';
 import { api } from '../services/api';
@@ -653,17 +654,17 @@ export default function OrdersPipeline({
                       <tr 
                         key={order.id} 
                         onClick={() => setSelectedOrder(order)}
-                        className="hover:bg-amber-500/10 transition-colors cursor-pointer border-b border-slate-800"
+                        className="hover:bg-amber-50/70 transition-colors cursor-pointer border-b border-slate-100"
                       >
-                        <td className="py-3 px-4 font-mono font-black text-xs text-amber-300">
-                          <span className="bg-amber-950/80 px-2 py-0.5 rounded border border-amber-500/50 shadow-[0_0_8px_rgba(245,158,11,0.25)]">
+                        <td className="py-3 px-4 font-mono font-black text-xs text-amber-800 whitespace-nowrap">
+                          <span className="bg-amber-50 px-2 py-0.5 rounded border border-amber-300">
                             {order.order_number}
                           </span>
                         </td>
                         <td className="py-3 px-4">
-                          <div className="font-extrabold text-white text-sm">{order.client_name}</div>
+                          <div className="font-extrabold text-slate-900 text-sm">{order.client_name}</div>
                           {order.client_phone && (
-                            <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
+                            <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
                               <span>{order.client_phone}</span>
                               <button
                                 type="button"
@@ -671,7 +672,7 @@ export default function OrdersPipeline({
                                   e.stopPropagation();
                                   setWhatsAppModalOrder(order);
                                 }}
-                                className="text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-0.5 font-bold cursor-pointer transition-colors"
+                                className="text-emerald-700 hover:text-emerald-600 inline-flex items-center gap-0.5 font-bold cursor-pointer transition-colors"
                                 title="Enviar WhatsApp al cliente"
                               >
                                 <MessageSquare className="w-3 h-3" />
@@ -680,9 +681,9 @@ export default function OrdersPipeline({
                           )}
                         </td>
                         <td className="py-3 px-4">
-                          <div className="font-bold text-slate-100">{order.title}</div>
+                          <div className="font-bold text-slate-800">{order.title}</div>
                           {order.installation_required === 1 && (
-                            <span className="text-[10px] text-amber-300 bg-amber-950/80 px-1.5 py-0.2 rounded border border-amber-500/50 font-bold">
+                            <span className="text-[10px] text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-300 font-bold">
                               + Instalación
                             </span>
                           )}
@@ -692,7 +693,7 @@ export default function OrdersPipeline({
                             {statusInfo.label}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-slate-200 font-bold text-xs whitespace-nowrap">
+                        <td className="py-3 px-4 text-slate-700 font-bold text-xs whitespace-nowrap">
                           <div className="flex flex-col gap-1 items-start">
                             <span>{formatDate(order.delivery_date_promised)}</span>
                             {(() => {
@@ -706,19 +707,19 @@ export default function OrdersPipeline({
                             })()}
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-right font-black text-sm text-white whitespace-nowrap">
+                        <td className="py-3 px-4 text-right font-black text-sm text-slate-900 whitespace-nowrap">
                           {formatCurrency(order.total_price, currency)}
                         </td>
-                        <td className="py-3 px-4 text-right font-black text-xs text-emerald-400 whitespace-nowrap">
+                        <td className="py-3 px-4 text-right font-black text-xs text-emerald-700 whitespace-nowrap">
                           {formatCurrency(order.deposit_paid, currency)}
                         </td>
                         <td className="py-3 px-4 text-right font-black text-sm whitespace-nowrap">
                           {order.balance_pending > 0 ? (
-                            <span className="text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.6)]">
+                            <span className="text-amber-700">
                               {formatCurrency(order.balance_pending, currency)}
                             </span>
                           ) : (
-                            <span className="text-[11px] font-black text-emerald-300 bg-emerald-950 border border-emerald-500/60 px-2 py-0.5 rounded shadow-[0_0_8px_rgba(52,211,153,0.4)]">
+                            <span className="text-[11px] font-black text-emerald-700 bg-emerald-50 border border-emerald-300 px-2 py-0.5 rounded">
                               ✓ Saldado
                             </span>
                           )}

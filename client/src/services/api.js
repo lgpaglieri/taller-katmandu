@@ -90,7 +90,7 @@ export const api = {
   getOrder: (id) => request(`/orders/${id}`),
   createOrder: (data) => request('/orders', { method: 'POST', body: JSON.stringify(data) }),
   updateOrder: (id, data) => request(`/orders/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  updateOrderStatus: (id, status) => request(`/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  updateOrderStatus: (id, status, extra = {}) => request(`/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status, ...extra }) }),
   saveOrderCutLayout: (id, cut_layout) => request(`/orders/${id}/cut-layout`, { method: 'PATCH', body: JSON.stringify({ cut_layout }) }),
   deleteOrder: (id) => request(`/orders/${id}`, { method: 'DELETE' }),
   deleteOrderWithOptions: (id, data) => request(`/orders/${id}/delete`, { method: 'POST', body: JSON.stringify(data || {}) }),
@@ -140,7 +140,7 @@ export const api = {
   updateQuote: (id, data) => request(`/quotes/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   updateQuoteStatus: (id, data) => request(`/quotes/${id}/status`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteQuote: (id) => request(`/quotes/${id}`, { method: 'DELETE' }),
-  convertToOrder: (id) => request(`/quotes/${id}/convert-to-order`, { method: 'POST' }),
+  convertToOrder: (id, data = {}) => request(`/quotes/${id}/convert-to-order`, { method: 'POST', body: JSON.stringify(data) }),
 
   // Costos Indirectos, Activos (USD) y Carga Fabril (CIF)
   getOverhead: () => request('/overhead'),

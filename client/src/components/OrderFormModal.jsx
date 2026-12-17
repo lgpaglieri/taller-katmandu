@@ -38,12 +38,15 @@ export default function OrderFormModal({
     deposit_paid: order?.deposit_paid ?? (initialProduct ? Math.round(initialProduct.sale_price * 0.5) : 0),
     deposit_payment_method: 'transferencia',
     estimated_cost: order?.estimated_cost ?? (initialProduct ? initialProduct.base_cost : 0),
+    order_date: order?.order_date || new Date().toISOString().slice(0, 10),
     delivery_date_promised: order?.delivery_date_promised || new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10),
+    completion_date: order?.completion_date || '',
     notes: order?.notes || (initialProduct ? initialProduct.description : ''),
     installation_required: order?.installation_required ? 1 : 0,
     items: order?.items || (initialProduct ? [{ name: initialProduct.name, qty: 1 }] : []),
     cutlist: order?.cutlist || (initialProduct ? initialProduct.cutlist : []),
-    blueprints: order?.blueprints || (initialProduct ? initialProduct.blueprints : [])
+    blueprints: order?.blueprints || (initialProduct ? initialProduct.blueprints : []),
+    cut_layout: order?.cut_layout || (initialProduct ? initialProduct.cut_layout : null)
   });
 
   const [clientSearch, setClientSearch] = useState('');
@@ -338,6 +341,16 @@ export default function OrderFormModal({
                   ))}
                 </select>
               </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1">Email del Cliente (opcional)</label>
+                <input
+                  type="email"
+                  placeholder="cliente@correo.com"
+                  value={formData.client_email}
+                  onChange={(e) => setFormData({ ...formData, client_email: e.target.value })}
+                  className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
             </div>
           </div>
 
@@ -346,12 +359,13 @@ export default function OrderFormModal({
             <h3 className="text-[11px] font-bold text-amber-900 uppercase tracking-wider">
               Condiciones de Pago & Costos
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Precio Total ({currency})</label>
                 <input
                   type="number"
                   min="0"
+                  step="any"
                   required
                   value={formData.total_price}
                   onChange={(e) => setFormData({ ...formData, total_price: parseFloat(e.target.value) || 0 })}
@@ -359,10 +373,23 @@ export default function OrderFormModal({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Seña Inicial Cobrada ({currency})</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Costo Directo Est. ({currency})</label>
                 <input
                   type="number"
                   min="0"
+                  step="any"
+                  placeholder="Placas, herrajes, MO"
+                  value={formData.estimated_cost}
+                  onChange={(e) => setFormData({ ...formData, estimated_cost: parseFloat(e.target.value) || 0 })}
+                  className="w-full text-xs p-2 border border-slate-300 rounded-lg font-bold text-slate-700 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Seña Cobrada ({currency})</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
                   value={formData.deposit_paid}
                   onChange={(e) => setFormData({ ...formData, deposit_paid: parseFloat(e.target.value) || 0 })}
                   className="w-full text-xs p-2 border border-slate-300 rounded-lg font-bold text-emerald-700 bg-white"
@@ -375,6 +402,28 @@ export default function OrderFormModal({
                 </div>
               </div>
             </div>
+
+            {Number(formData.total_price) > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white px-3 py-1.5 rounded-lg border border-amber-200/70">
+                <span className="text-slate-600">
+                  Ganancia estimada del pedido:{' '}
+                  <b className={(Number(formData.total_price) - Number(formData.estimated_cost || 0)) >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                    {formatCurrency((Number(formData.total_price) || 0) - (Number(formData.estimated_cost) || 0), currency)}
+                  </b>
+                </span>
+                {Number(formData.estimated_cost) > 0 && (
+                  <span className="text-amber-800 font-bold">
+                    Margen bruto: {Math.round((((Number(formData.total_price) || 0) - (Number(formData.estimated_cost) || 0)) / (Number(formData.total_price) || 1)) * 1000) / 10}%
+                  </span>
+                )}
+              </div>
+            )}
+
+            {isEditing && (
+              <p className="text-[11px] text-amber-900/80">
+                Nota: para registrar cobros adicionales con movimiento automático en Caja, usá el botón <b>+ Registrar Cobro</b> en la ficha del pedido.
+              </p>
+            )}
 
             {!isEditing && Number(formData.deposit_paid) > 0 && (
               <div className="pt-2 border-t border-amber-200/80 space-y-2">

@@ -189,7 +189,13 @@ function parseCookies(req) {
     if (idx > -1) {
       const key = pair.slice(0, idx).trim();
       const val = pair.slice(idx + 1).trim();
-      if (key) result[key] = decodeURIComponent(val);
+      if (key) {
+        try {
+          result[key] = decodeURIComponent(val);
+        } catch {
+          result[key] = val;
+        }
+      }
     }
   });
   return result;
@@ -1106,29 +1112,39 @@ app.put('/api/products/:id', async (req, res) => {
       cutlist,
       fittings
     } = req.body;
-    const existing = await getQuery("SELECT images, blueprints FROM products WHERE id = ?", [id]);
-    const finalImages = images !== undefined ? JSON.stringify(images || []) : (existing?.images || '[]');
-    const finalBlueprints = blueprints !== undefined ? JSON.stringify(blueprints || []) : (existing?.blueprints || '[]');
+    const existing = await getQuery("SELECT * FROM products WHERE id = ?", [id]);
+    if (!existing) return res.status(404).json({ error: 'Producto no encontrado' });
+
+    const sanitizeFileList = (list) => (Array.isArray(list) ? list : []).map(item => {
+      if (!item || typeof item !== 'object') return item;
+      const safeFilename = item.filename ? path.basename(String(item.filename)) : undefined;
+      return safeFilename ? { ...item, filename: safeFilename } : item;
+    });
+
+    const finalImages = images !== undefined ? JSON.stringify(sanitizeFileList(images)) : (existing.images || '[]');
+    const finalBlueprints = blueprints !== undefined ? JSON.stringify(sanitizeFileList(blueprints)) : (existing.blueprints || '[]');
+    const finalCutlist = cutlist !== undefined ? JSON.stringify(cutlist || []) : (existing.cutlist || '[]');
+    const finalFittings = fittings !== undefined ? JSON.stringify(fittings || []) : (existing.fittings || '[]');
     await runQuery(
       `UPDATE products SET code=?, name=?, category=?, description=?, dimensions=?, estimated_hours=?, base_cost=?, sale_price=?, materials_cost=?, overhead_cost=?, labor_cost=?, markup_percent=?, images=?, blueprints=?, cutlist=?, fittings=?, updated_at=datetime('now')
        WHERE id = ?`,
       [
-        code,
-        name,
-        category,
-        description,
-        dimensions,
-        Number(estimated_hours) || 0,
-        Number(base_cost) || 0,
-        Number(sale_price) || 0,
-        Number(materials_cost) || 0,
-        Number(overhead_cost) || 0,
-        Number(labor_cost) || 0,
-        markup_percent !== undefined && markup_percent !== '' ? Number(markup_percent) : 45,
+        code ?? existing.code,
+        name ?? existing.name,
+        category ?? existing.category,
+        description ?? existing.description,
+        dimensions ?? existing.dimensions,
+        estimated_hours !== undefined ? (Number(estimated_hours) || 0) : existing.estimated_hours,
+        base_cost !== undefined ? (Number(base_cost) || 0) : existing.base_cost,
+        sale_price !== undefined ? (Number(sale_price) || 0) : existing.sale_price,
+        materials_cost !== undefined ? (Number(materials_cost) || 0) : existing.materials_cost,
+        overhead_cost !== undefined ? (Number(overhead_cost) || 0) : existing.overhead_cost,
+        labor_cost !== undefined ? (Number(labor_cost) || 0) : existing.labor_cost,
+        markup_percent !== undefined && markup_percent !== '' ? Number(markup_percent) : (existing.markup_percent ?? 45),
         finalImages,
         finalBlueprints,
-        JSON.stringify(cutlist || []),
-        JSON.stringify(fittings || []),
+        finalCutlist,
+        finalFittings,
         id
       ]
     );
@@ -1198,10 +1214,12 @@ app.delete('/api/products/:id/blueprint/:index', async (req, res) => {
     const idx = parseInt(index, 10);
     if (idx >= 0 && idx < currentBlueprints.length) {
       const removed = currentBlueprints.splice(idx, 1)[0];
-      // Intentar borrar archivo físico si existe
-      if (removed.filename) {
-        const filePath = path.join(blueprintsDir, removed.filename);
-        if (fs.existsSync(filePath)) {
+      // Intentar borrar archivo físico de forma segura (sin path traversal)
+      if (removed?.filename) {
+        const safeName = path.basename(String(removed.filename));
+        const resolvedBase = path.resolve(blueprintsDir);
+        const filePath = path.resolve(blueprintsDir, safeName);
+        if (safeName && safeName !== '.' && safeName !== '..' && filePath.startsWith(resolvedBase + path.sep) && fs.existsSync(filePath)) {
           fs.unlinkSync(filePath);
         }
       }
@@ -1667,6 +1685,7 @@ app.post('/api/orders', async (req, res) => {
       items,
       cutlist,
       blueprints,
+      cut_layout,
       contact_channel,
       source_quote_id,
       client_id
@@ -1676,6 +1695,7 @@ app.post('/api/orders', async (req, res) => {
     const deposit = Number(deposit_paid) || 0;
     const balance = Math.max(0, total - deposit);
     const finalOrderNumber = order_number || `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`;
+    const todayAr = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
 
     const resolvedClientId = await findOrCreateClient({
       client_id,
@@ -1687,8 +1707,8 @@ app.post('/api/orders', async (req, res) => {
     });
 
     const result = await runQuery(
-      `INSERT INTO orders (order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, contact_channel, source_quote_id, client_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+      `INSERT INTO orders (order_number, client_name, client_phone, client_email, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, cut_layout, contact_channel, source_quote_id, client_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
       [
         finalOrderNumber,
         client_name,
@@ -1702,13 +1722,14 @@ app.post('/api/orders', async (req, res) => {
         deposit,
         balance,
         Number(estimated_cost) || 0,
-        order_date || new Date().toISOString().slice(0, 10),
+        order_date || todayAr,
         delivery_date_promised || '',
         notes || '',
         installation_required ? 1 : 0,
         JSON.stringify(items || []),
         JSON.stringify(cutlist || []),
         JSON.stringify(blueprints || []),
+        cut_layout ? JSON.stringify(cut_layout) : null,
         String(contact_channel || '').trim(),
         source_quote_id ? Number(source_quote_id) : null,
         resolvedClientId
@@ -1741,6 +1762,9 @@ app.post('/api/orders', async (req, res) => {
 app.put('/api/orders/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const existing = await getQuery("SELECT * FROM orders WHERE id = ?", [id]);
+    if (!existing) return res.status(404).json({ error: 'Pedido no encontrado' });
+
     const {
       order_number,
       client_name,
@@ -1766,44 +1790,57 @@ app.put('/api/orders/:id', async (req, res) => {
       client_id
     } = req.body;
 
-    const total = Number(total_price) || 0;
-    const deposit = Number(deposit_paid) || 0;
+    const total = total_price !== undefined ? (Number(total_price) || 0) : (Number(existing.total_price) || 0);
+    const deposit = deposit_paid !== undefined ? (Number(deposit_paid) || 0) : (Number(existing.deposit_paid) || 0);
     const balance = balance_pending !== undefined ? Number(balance_pending) : Math.max(0, total - deposit);
+    const nextStatus = status ?? existing.status;
+    const todayAr = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
+
+    const finalOrderDate = (order_date !== undefined && order_date !== null && String(order_date).trim() !== '')
+      ? order_date
+      : (existing.order_date || todayAr);
+
+    let finalCompletionDate = (completion_date !== undefined && completion_date !== null && String(completion_date).trim() !== '')
+      ? completion_date
+      : (existing.completion_date || '');
+    if (nextStatus === 'entregado' && !finalCompletionDate) {
+      finalCompletionDate = todayAr;
+    }
 
     const resolvedClientId = await findOrCreateClient({
-      client_id,
-      client_name,
-      client_phone,
-      client_email,
-      client_address,
-      contact_channel
+      client_id: client_id !== undefined ? client_id : existing.client_id,
+      client_name: client_name ?? existing.client_name,
+      client_phone: client_phone ?? existing.client_phone,
+      client_email: client_email ?? existing.client_email,
+      client_address: client_address ?? existing.client_address,
+      contact_channel: contact_channel !== undefined ? contact_channel : existing.contact_channel
     });
 
     await runQuery(
       `UPDATE orders SET order_number=?, client_name=?, client_phone=?, client_email=?, client_address=?, title=?, status=?, priority=?, total_price=?, deposit_paid=?, balance_pending=?, estimated_cost=?, order_date=?, delivery_date_promised=?, completion_date=?, notes=?, installation_required=?, items=?, cutlist=?, blueprints=?, contact_channel=?, client_id=?, updated_at=datetime('now')
        WHERE id = ?`,
       [
-        order_number,
-        client_name,
-        client_phone,
-        client_email,
-        client_address,
-        title,
-        status,
-        priority,
+        order_number ?? existing.order_number,
+        client_name ?? existing.client_name,
+        client_phone ?? existing.client_phone,
+        client_email ?? existing.client_email,
+        client_address ?? existing.client_address,
+        title ?? existing.title,
+        nextStatus,
+        priority ?? existing.priority,
         total,
         deposit,
         balance,
-        Number(estimated_cost) || 0,
-        order_date,
-        delivery_date_promised,
-        completion_date || '',
-        notes,
-        installation_required ? 1 : 0,
-        JSON.stringify(items || []),
-        JSON.stringify(cutlist || []),
-        JSON.stringify(blueprints || []),
-        String(contact_channel || '').trim(),
+        estimated_cost !== undefined ? (Number(estimated_cost) || 0) : (Number(existing.estimated_cost) || 0),
+        finalOrderDate,
+        delivery_date_promised ?? existing.delivery_date_promised,
+        finalCompletionDate,
+        notes ?? existing.notes,
+        installation_required !== undefined ? (installation_required ? 1 : 0) : existing.installation_required,
+        items !== undefined ? JSON.stringify(items || []) : (existing.items || '[]'),
+        cutlist !== undefined ? JSON.stringify(cutlist || []) : (existing.cutlist || '[]'),
+        blueprints !== undefined ? JSON.stringify(blueprints || []) : (existing.blueprints || '[]'),
+        contact_channel !== undefined ? String(contact_channel || '').trim() : (existing.contact_channel || ''),
         resolvedClientId,
         id
       ]
@@ -1814,7 +1851,8 @@ app.put('/api/orders/:id', async (req, res) => {
       ...updated,
       items: JSON.parse(updated.items || '[]'),
       cutlist: JSON.parse(updated.cutlist || '[]'),
-      blueprints: JSON.parse(updated.blueprints || '[]')
+      blueprints: JSON.parse(updated.blueprints || '[]'),
+      cut_layout: updated.cut_layout ? JSON.parse(updated.cut_layout) : null
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -2099,11 +2137,39 @@ app.post('/api/transactions/adjust-balance', async (req, res) => {
   }
 });
 
+// Helper: recalcular seña/cobrado y saldo pendiente de un pedido desde sus movimientos en Caja
+async function recalculateOrderPaymentsFromTransactions(orderId) {
+  if (!orderId) return;
+  const order = await getQuery("SELECT id, total_price FROM orders WHERE id = ?", [orderId]);
+  if (!order) return;
+
+  const row = await getQuery(
+    `SELECT SUM(amount) as total_paid
+     FROM transactions
+     WHERE order_id = ? AND type = 'ingreso' AND category IN ('seña_pedido', 'saldo_pedido')`,
+    [orderId]
+  );
+  const totalPaid = Math.round(Number(row?.total_paid) || 0);
+  const totalPrice = Number(order.total_price) || 0;
+  const balancePending = Math.max(0, Math.round(totalPrice - totalPaid));
+
+  await runQuery(
+    "UPDATE orders SET deposit_paid = ?, balance_pending = ?, updated_at = datetime('now') WHERE id = ?",
+    [totalPaid, balancePending, orderId]
+  );
+}
+
 app.post('/api/transactions', async (req, res) => {
   try {
     const { type, category, amount, date, payment_method, description, order_id } = req.body;
+    if (!['ingreso', 'egreso'].includes(type)) {
+      return res.status(400).json({ error: 'Tipo de movimiento inválido (debe ser ingreso o egreso).' });
+    }
     const parsedAmount = Number(amount) || 0;
     if (parsedAmount <= 0) return res.status(400).json({ error: 'El monto debe ser positivo' });
+
+    const todayAr = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
+    const linkedOrderId = order_id ? Number(order_id) : null;
 
     const result = await runQuery(
       `INSERT INTO transactions (type, category, amount, date, payment_method, description, order_id, created_at)
@@ -2112,12 +2178,16 @@ app.post('/api/transactions', async (req, res) => {
         type,
         category,
         parsedAmount,
-        date || new Date().toISOString().slice(0, 10),
+        date || todayAr,
         payment_method || 'efectivo',
         description || '',
-        order_id ? Number(order_id) : null
+        linkedOrderId
       ]
     );
+
+    if (linkedOrderId && type === 'ingreso' && ['seña_pedido', 'saldo_pedido'].includes(category)) {
+      await recalculateOrderPaymentsFromTransactions(linkedOrderId);
+    }
 
     const created = await getQuery(
       "SELECT t.*, o.order_number, o.client_name FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE t.id = ?",
@@ -2132,9 +2202,18 @@ app.post('/api/transactions', async (req, res) => {
 app.put('/api/transactions/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const existing = await getQuery("SELECT * FROM transactions WHERE id = ?", [id]);
+    if (!existing) return res.status(404).json({ error: 'Movimiento no encontrado' });
+
     const { type, category, amount, date, payment_method, description, order_id } = req.body;
+    if (!['ingreso', 'egreso'].includes(type)) {
+      return res.status(400).json({ error: 'Tipo de movimiento inválido (debe ser ingreso o egreso).' });
+    }
     const parsedAmount = Number(amount) || 0;
     if (parsedAmount <= 0) return res.status(400).json({ error: 'El monto debe ser positivo' });
+
+    const todayAr = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
+    const linkedOrderId = order_id ? Number(order_id) : null;
 
     await runQuery(
       `UPDATE transactions SET type=?, category=?, amount=?, date=?, payment_method=?, description=?, order_id=?
@@ -2143,13 +2222,24 @@ app.put('/api/transactions/:id', async (req, res) => {
         type,
         category,
         parsedAmount,
-        date || new Date().toISOString().slice(0, 10),
+        date || existing.date || todayAr,
         payment_method || 'efectivo',
         description || '',
-        order_id ? Number(order_id) : null,
+        linkedOrderId,
         id
       ]
     );
+
+    const affectedOrders = new Set();
+    if (existing.order_id && existing.type === 'ingreso' && ['seña_pedido', 'saldo_pedido'].includes(existing.category)) {
+      affectedOrders.add(Number(existing.order_id));
+    }
+    if (linkedOrderId && type === 'ingreso' && ['seña_pedido', 'saldo_pedido'].includes(category)) {
+      affectedOrders.add(linkedOrderId);
+    }
+    for (const oid of affectedOrders) {
+      await recalculateOrderPaymentsFromTransactions(oid);
+    }
 
     const updated = await getQuery(
       "SELECT t.*, o.order_number, o.client_name FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE t.id = ?",
@@ -2163,7 +2253,23 @@ app.put('/api/transactions/:id', async (req, res) => {
 
 app.delete('/api/transactions/:id', async (req, res) => {
   try {
-    await runQuery("DELETE FROM transactions WHERE id = ?", [req.params.id]);
+    const { id } = req.params;
+    const existing = await getQuery("SELECT * FROM transactions WHERE id = ?", [id]);
+    if (!existing) return res.status(404).json({ error: 'Movimiento no encontrado' });
+
+    await runQuery("DELETE FROM transactions WHERE id = ?", [id]);
+
+    // Si estaba vinculado a un cobro de pedido, recalcular saldo del pedido
+    if (existing.order_id && existing.type === 'ingreso' && ['seña_pedido', 'saldo_pedido'].includes(existing.category)) {
+      await recalculateOrderPaymentsFromTransactions(Number(existing.order_id));
+    }
+
+    // Si correspondía a una compra programada marcada como comprada, devolverla a pendiente
+    await runQuery(
+      "UPDATE purchases SET status = 'pendiente', transaction_id = NULL, purchased_at = NULL WHERE transaction_id = ?",
+      [id]
+    );
+
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -2316,9 +2422,12 @@ app.post('/api/purchases/:id/mark-purchased', async (req, res) => {
 
     const purchase = await getQuery("SELECT * FROM purchases WHERE id = ?", [id]);
     if (!purchase) return res.status(404).json({ error: 'Compra no encontrada' });
+    if (purchase.status === 'comprado') {
+      return res.status(409).json({ error: 'Esta compra ya fue marcada como comprada anteriormente.' });
+    }
 
     const finalAmount = Number(actual_amount) || Number(purchase.estimated_total) || 0;
-    const purchaseDate = date || new Date().toISOString().slice(0, 10);
+    const purchaseDate = date || getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
     let txId = null;
 
     if (register_expense && finalAmount > 0) {
@@ -3108,7 +3217,7 @@ app.get('/api/financial-position', async (req, res) => {
     const settingsRows = await allQuery("SELECT key, value FROM settings");
     const settings = {};
     settingsRows.forEach(r => settings[r.key] = r.value);
-    const fixedMonthlyCosts = Number(settings.fixed_monthly_costs) || 450000;
+    const fixedMonthlyCosts = Number(settings.fixed_monthly_costs) || 0;
 
     // Desglose de Gastos por Categoría
     const expensesByCategory = await allQuery(`
@@ -3130,19 +3239,25 @@ app.get('/api/financial-position', async (req, res) => {
       ORDER BY month ASC
     `);
 
-    // Margen Bruto estimado sobre pedidos confirmados/entregados
+    // Margen Bruto estimado sobre pedidos confirmados/entregados (unificado con Indicadores: solo pedidos con costo > 0 para %)
     const productionEconomics = await allQuery(`
       SELECT 
         SUM(total_price) as total_ventas,
-        SUM(estimated_cost) as total_costo_directo
+        SUM(estimated_cost) as total_costo_directo,
+        SUM(CASE WHEN estimated_cost > 0 THEN total_price ELSE 0 END) as ventas_con_costo,
+        SUM(CASE WHEN estimated_cost > 0 THEN estimated_cost ELSE 0 END) as costos_con_costo
       FROM orders
       WHERE status NOT IN ('cancelado', 'presupuesto', 'no_aprobado')
     `);
 
     const ventasDevengadas = Number(productionEconomics[0]?.total_ventas) || 0;
     const costosDirectosDevengados = Number(productionEconomics[0]?.total_costo_directo) || 0;
+    const ventasConCosto = Number(productionEconomics[0]?.ventas_con_costo) || 0;
+    const costosConCosto = Number(productionEconomics[0]?.costos_con_costo) || 0;
     const margenBrutoDevengado = ventasDevengadas - costosDirectosDevengados;
-    const margenBrutoPorcentaje = ventasDevengadas > 0 ? (margenBrutoDevengado / ventasDevengadas) * 100 : 0;
+    const margenBrutoPorcentaje = ventasConCosto > 0
+      ? ((ventasConCosto - costosConCosto) / ventasConCosto) * 100
+      : 0;
 
     // Punto de equilibrio mensual estimado: Costos Fijos / Margen de Contribución %
     const usaMargenReferencia = !(margenBrutoPorcentaje > 0);
@@ -3982,7 +4097,7 @@ app.post('/api/quotes', async (req, res) => {
         Number(labor_cost) || 0,
         Number(overhead_cost) || 0,
         Number(total_cost) || 0,
-        Number(markup_percent) || 40,
+        markup_percent !== undefined && markup_percent !== '' ? Number(markup_percent) : 40,
         Number(subtotal) || 0,
         Number(discount_amount) || 0,
         Number(final_price) || 0,
@@ -4011,6 +4126,9 @@ app.post('/api/quotes', async (req, res) => {
 app.put('/api/quotes/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const existing = await getQuery("SELECT * FROM quotes WHERE id = ?", [id]);
+    if (!existing) return res.status(404).json({ error: 'Presupuesto no encontrado' });
+
     const {
       client_name,
       client_phone,
@@ -4031,34 +4149,53 @@ app.put('/api/quotes/:id', async (req, res) => {
       details,
       notes,
       rejection_reason,
-      contact_channel
+      contact_channel,
+      client_id
     } = req.body;
+
+    const nextStatus = status ?? existing.status;
+    const todayAr = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
+    let nextApprovedAt = existing.approved_at || null;
+    let nextRejectedAt = existing.rejected_at || null;
+    if (nextStatus === 'aprobado' && !nextApprovedAt) nextApprovedAt = todayAr;
+    if ((nextStatus === 'no_aprobado' || nextStatus === 'rechazado') && !nextRejectedAt) nextRejectedAt = todayAr;
+
+    const resolvedClientId = await findOrCreateClient({
+      client_id: client_id !== undefined ? client_id : existing.client_id,
+      client_name: client_name ?? existing.client_name,
+      client_phone: client_phone ?? existing.client_phone,
+      client_address: client_address ?? existing.client_address,
+      contact_channel: contact_channel !== undefined ? contact_channel : existing.contact_channel
+    });
 
     await runQuery(
       `UPDATE quotes 
-       SET client_name=?, client_phone=?, client_address=?, project_title=?, date=?, valid_until=?, materials_cost=?, hardware_cost=?, labor_cost=?, overhead_cost=?, total_cost=?, markup_percent=?, subtotal=?, discount_amount=?, final_price=?, status=?, details=?, notes=?, rejection_reason=?, contact_channel=?
+       SET client_name=?, client_phone=?, client_address=?, project_title=?, date=?, valid_until=?, materials_cost=?, hardware_cost=?, labor_cost=?, overhead_cost=?, total_cost=?, markup_percent=?, subtotal=?, discount_amount=?, final_price=?, status=?, details=?, notes=?, rejection_reason=?, contact_channel=?, client_id=?, approved_at=?, rejected_at=?
        WHERE id = ?`,
       [
-        client_name,
-        client_phone,
-        client_address,
-        project_title,
-        date,
-        valid_until,
-        Number(materials_cost) || 0,
-        Number(hardware_cost) || 0,
-        Number(labor_cost) || 0,
-        Number(overhead_cost) || 0,
-        Number(total_cost) || 0,
-        Number(markup_percent) || 40,
-        Number(subtotal) || 0,
-        Number(discount_amount) || 0,
-        Number(final_price) || 0,
-        status,
-        JSON.stringify(details || {}),
-        notes || '',
-        rejection_reason || null,
-        String(contact_channel || '').trim(),
+        client_name ?? existing.client_name,
+        client_phone ?? existing.client_phone,
+        client_address ?? existing.client_address,
+        project_title ?? existing.project_title,
+        date ?? existing.date,
+        valid_until ?? existing.valid_until,
+        materials_cost !== undefined ? (Number(materials_cost) || 0) : existing.materials_cost,
+        hardware_cost !== undefined ? (Number(hardware_cost) || 0) : existing.hardware_cost,
+        labor_cost !== undefined ? (Number(labor_cost) || 0) : existing.labor_cost,
+        overhead_cost !== undefined ? (Number(overhead_cost) || 0) : existing.overhead_cost,
+        total_cost !== undefined ? (Number(total_cost) || 0) : existing.total_cost,
+        markup_percent !== undefined && markup_percent !== '' ? Number(markup_percent) : (existing.markup_percent ?? 40),
+        subtotal !== undefined ? (Number(subtotal) || 0) : existing.subtotal,
+        discount_amount !== undefined ? (Number(discount_amount) || 0) : existing.discount_amount,
+        final_price !== undefined ? (Number(final_price) || 0) : existing.final_price,
+        nextStatus,
+        details !== undefined ? JSON.stringify(details || {}) : (existing.details || '{}'),
+        notes !== undefined ? (notes || '') : (existing.notes || ''),
+        rejection_reason !== undefined ? (rejection_reason || null) : existing.rejection_reason,
+        contact_channel !== undefined ? String(contact_channel || '').trim() : (existing.contact_channel || ''),
+        resolvedClientId,
+        nextApprovedAt,
+        nextRejectedAt,
         id
       ]
     );
@@ -4077,7 +4214,10 @@ app.put('/api/quotes/:id', async (req, res) => {
 app.patch('/api/quotes/:id/status', async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, rejection_reason } = req.body;
+    const existing = await getQuery("SELECT * FROM quotes WHERE id = ?", [id]);
+    if (!existing) return res.status(404).json({ error: 'Presupuesto no encontrado' });
+
+    const { status, rejection_reason, notes } = req.body;
     let extraSql = '';
     const params = [status];
 
@@ -4086,6 +4226,10 @@ app.patch('/api/quotes/:id/status', async (req, res) => {
       params.push(rejection_reason || 'Sin especificar');
     } else if (status === 'aprobado') {
       extraSql = ", approved_at = datetime('now'), rejection_reason = NULL";
+    }
+    if (notes !== undefined) {
+      extraSql += ", notes = ?";
+      params.push(String(notes || ''));
     }
     params.push(id);
 
@@ -4111,43 +4255,98 @@ app.delete('/api/quotes/:id', async (req, res) => {
   }
 });
 
-// Convertir presupuesto aprobado directamente en pedido de producción
+// Convertir presupuesto aprobado directamente en pedido de producción (atómico + ingreso de seña en Caja)
 app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
   try {
     const { id } = req.params;
     const quote = await getQuery("SELECT * FROM quotes WHERE id = ?", [id]);
     if (!quote) return res.status(404).json({ error: 'Presupuesto no encontrado' });
 
-    const orderNumber = `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`;
+    // Prevenir duplicados por doble clic o re-aprobación
+    const existingOrder = await getQuery("SELECT id, order_number FROM orders WHERE source_quote_id = ?", [quote.id]);
+    if (existingOrder || quote.status === 'aprobado') {
+      return res.status(409).json({
+        error: existingOrder
+          ? `Este presupuesto ya fue convertido en el pedido ${existingOrder.order_number}.`
+          : 'Este presupuesto ya figura como aprobado.'
+      });
+    }
+
+    const todayAr = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
+    const orderNumber = `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
     const details = quote.details ? JSON.parse(quote.details) : {};
+    const totalPrice = Number(quote.final_price) || 0;
+    const depositPaid = req.body?.deposit_paid !== undefined && req.body?.deposit_paid !== ''
+      ? Math.max(0, Math.round(Number(req.body.deposit_paid) || 0))
+      : Math.round(totalPrice * 0.5);
+    const balancePending = Math.max(0, Math.round(totalPrice - depositPaid));
 
-    // Actualizar estado del presupuesto a aprobado
-    await runQuery("UPDATE quotes SET status = 'aprobado', approved_at = datetime('now') WHERE id = ?", [id]);
+    const validPayMethods = new Set(['efectivo', 'transferencia', 'mercadopago', 'cheque', 'otro']);
+    const depositMethod = validPayMethods.has(req.body?.deposit_payment_method)
+      ? req.body.deposit_payment_method
+      : 'transferencia';
+    const deliveryPromised = req.body?.delivery_date_promised || new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10);
+    const priority = ['normal', 'alta', 'urgente'].includes(req.body?.priority) ? req.body.priority : 'normal';
+    const installRequired = req.body?.installation_required !== undefined
+      ? (req.body.installation_required ? 1 : 0)
+      : (Number(details.installHours) > 0 ? 1 : 0);
 
-    // Crear pedido
-    const orderResult = await runQuery(
-      `INSERT INTO orders (order_number, client_name, client_phone, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, contact_channel, source_quote_id, client_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'confirmado', 'normal', ?, ?, ?, ?, date('now'), ?, ?, 1, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
-      [
-        orderNumber,
-        quote.client_name,
-        quote.client_phone,
-        quote.client_address,
-        quote.project_title,
-        quote.final_price,
-        Math.round(quote.final_price * 0.5), // 50% seña
-        Math.round(quote.final_price * 0.5), // 50% saldo
-        quote.total_cost,
-        new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10), // +25 días
-        `Generado automáticamente desde presupuesto formal ${quote.quote_number}.\n${quote.notes || ''}`,
-        JSON.stringify(details.items || [{ name: quote.project_title, qty: 1 }]),
-        JSON.stringify(details.cutlist || []),
-        JSON.stringify([]),
-        String(quote.contact_channel || '').trim(),
-        quote.id,
-        quote.client_id || null
-      ]
-    );
+    const resolvedClientId = await findOrCreateClient({
+      client_id: quote.client_id,
+      client_name: quote.client_name,
+      client_phone: quote.client_phone,
+      client_address: quote.client_address,
+      contact_channel: quote.contact_channel
+    });
+
+    await runQuery("BEGIN TRANSACTION");
+    let orderResult;
+    try {
+      await runQuery(
+        "UPDATE quotes SET status = 'aprobado', approved_at = datetime('now'), client_id = COALESCE(client_id, ?) WHERE id = ?",
+        [resolvedClientId, id]
+      );
+
+      orderResult = await runQuery(
+        `INSERT INTO orders (order_number, client_name, client_phone, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, contact_channel, source_quote_id, client_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'confirmado', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+        [
+          orderNumber,
+          quote.client_name,
+          quote.client_phone,
+          quote.client_address,
+          quote.project_title,
+          priority,
+          totalPrice,
+          depositPaid,
+          balancePending,
+          Number(quote.total_cost) || 0,
+          todayAr,
+          deliveryPromised,
+          req.body?.notes || `Generado automáticamente desde presupuesto formal ${quote.quote_number}.\n${quote.notes || ''}`,
+          installRequired,
+          JSON.stringify(details.items || [{ name: quote.project_title, qty: 1 }]),
+          JSON.stringify(details.cutlist || []),
+          JSON.stringify([]),
+          String(quote.contact_channel || '').trim(),
+          quote.id,
+          resolvedClientId
+        ]
+      );
+
+      if (depositPaid > 0) {
+        await runQuery(
+          `INSERT INTO transactions (type, category, amount, date, payment_method, description, order_id, created_at)
+           VALUES ('ingreso', 'seña_pedido', ?, ?, ?, ?, ?, datetime('now'))`,
+          [depositPaid, todayAr, depositMethod, `Seña inicial por Pedido ${orderNumber} (${quote.client_name})`, orderResult.lastID]
+        );
+      }
+
+      await runQuery("COMMIT");
+    } catch (txErr) {
+      await runQuery("ROLLBACK");
+      throw txErr;
+    }
 
     const newOrder = await getQuery("SELECT * FROM orders WHERE id = ?", [orderResult.lastID]);
     res.json({
@@ -4157,7 +4356,8 @@ app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
         ...newOrder,
         items: JSON.parse(newOrder.items || '[]'),
         cutlist: JSON.parse(newOrder.cutlist || '[]'),
-        blueprints: JSON.parse(newOrder.blueprints || '[]')
+        blueprints: JSON.parse(newOrder.blueprints || '[]'),
+        cut_layout: newOrder.cut_layout ? JSON.parse(newOrder.cut_layout) : null
       }
     });
   } catch (err) {

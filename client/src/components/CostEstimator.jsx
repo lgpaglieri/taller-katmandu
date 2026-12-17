@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Calculator, 
   Plus, 
@@ -50,6 +50,9 @@ export default function CostEstimator({
 
   // Vista activa: 'calculator' (Cotizador) | 'history' (Historial e Indicadores)
   const [activeView, setActiveView] = useState('calculator');
+  const [editingQuoteId, setEditingQuoteId] = useState(null);
+  const [editingQuoteNumber, setEditingQuoteNumber] = useState('');
+  const skipNextOverheadSyncRef = useRef(false);
 
   // Datos del Cliente y Proyecto
   const [clientId, setClientId] = useState(null);
@@ -100,6 +103,10 @@ export default function CostEstimator({
   }, [settings?.hourly_install_rate]);
 
   useEffect(() => {
+    if (skipNextOverheadSyncRef.current) {
+      skipNextOverheadSyncRef.current = false;
+      return;
+    }
     if (settings?.hourly_overhead_rate !== undefined && settings?.hourly_overhead_rate !== '') {
       setOverheadEstimate(Math.round(workshopHours * Number(settings.hourly_overhead_rate)));
     }
@@ -294,17 +301,15 @@ export default function CostEstimator({
     setHardwareItems(copy);
   };
 
-  // Guardar presupuesto actual en base de datos (con estado especificado)
-  const handleSaveCurrentQuote = async (status = 'enviado', rejectionReason = null) => {
+  // Guardar o actualizar presupuesto actual en base de datos (con estado especificado)
+  const handleSaveCurrentQuote = async (status = 'enviado', rejectionReason = null, overrideNotes = null) => {
     if (!clientName.trim()) {
       alert('Por favor ingresá el nombre del cliente para guardar el presupuesto.');
       return null;
     }
 
     try {
-      const quoteNumber = `COT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
-      const saved = await api.createQuote({
-        quote_number: quoteNumber,
+      const payload = {
         client_id: clientId,
         client_name: clientName,
         client_phone: clientPhone,
@@ -336,8 +341,18 @@ export default function CostEstimator({
           validDays,
           customFinalPrice: isCustomPrice ? finalPrice : null
         },
-        notes: notes
-      });
+        notes: overrideNotes !== null ? overrideNotes : notes
+      };
+
+      let saved;
+      if (editingQuoteId) {
+        saved = await api.updateQuote(editingQuoteId, payload);
+      } else {
+        const quoteNumber = `COT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+        saved = await api.createQuote({ quote_number: quoteNumber, ...payload });
+        setEditingQuoteId(saved.id);
+        setEditingQuoteNumber(saved.quote_number || quoteNumber);
+      }
 
       await loadQuotesData();
       if (onRefresh) onRefresh();
@@ -356,11 +371,13 @@ export default function CostEstimator({
     }
 
     try {
-      // Primero guardar el presupuesto como aprobado
+      // Primero guardar/actualizar el presupuesto como aprobado
       const savedQuote = await handleSaveCurrentQuote('aprobado');
       if (!savedQuote) return;
 
-      const orderNumber = `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`;
+      const orderNumber = `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+      const depositAmt = Math.round(finalPrice * 0.5);
+      const balanceAmt = Math.max(0, Math.round(finalPrice - depositAmt));
       await api.createOrder({
         order_number: orderNumber,
         client_id: clientId || savedQuote.client_id || null,
@@ -371,8 +388,8 @@ export default function CostEstimator({
         status: 'confirmado',
         priority: 'normal',
         total_price: finalPrice,
-        deposit_paid: Math.round(finalPrice * 0.5), // 50% seña estándar
-        balance_pending: Math.round(finalPrice * 0.5),
+        deposit_paid: depositAmt,
+        balance_pending: balanceAmt,
         estimated_cost: totalDirectCost,
         delivery_date_promised: new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10),
         notes: `Generado desde Presupuesto ${savedQuote.quote_number}.\n${notes}`,
@@ -435,16 +452,17 @@ export default function CostEstimator({
 
     try {
       if (rejectModal.isFromCurrentForm) {
-        // Guardar como no aprobado desde el cotizador
-        const saved = await handleSaveCurrentQuote('no_aprobado', finalReason);
+        // Guardar como no aprobado desde el cotizador (preservando notas del modal)
+        const saved = await handleSaveCurrentQuote('no_aprobado', finalReason, rejectModal.notes);
         if (saved) {
           showToast(`Presupuesto ${saved.quote_number} registrado como NO APROBADO (${finalReason}).`);
         }
       } else {
-        // Actualizar presupuesto existente
+        // Actualizar presupuesto existente (incluyendo notas del modal)
         await api.updateQuoteStatus(rejectModal.quoteId, {
           status: 'no_aprobado',
-          rejection_reason: finalReason
+          rejection_reason: finalReason,
+          notes: rejectModal.notes
         });
         showToast(`Presupuesto ${rejectModal.quoteNumber} actualizado como NO APROBADO.`);
       }
@@ -474,6 +492,8 @@ export default function CostEstimator({
 
   // Cargar datos de un presupuesto en el cotizador interactivo
   const handleLoadQuoteIntoCalculator = (quote) => {
+    setEditingQuoteId(quote.id || null);
+    setEditingQuoteNumber(quote.quote_number || '');
     setClientId(quote.client_id || null);
     setSelectedClientObj(
       quote.client_id
@@ -486,7 +506,7 @@ export default function CostEstimator({
     setContactChannel(quote.contact_channel || '');
     setProjectTitle(quote.project_title || '');
     setNotes(quote.notes || '');
-    setMarkupPercent(Number(quote.markup_percent) || 45);
+    setMarkupPercent(quote.markup_percent !== undefined && quote.markup_percent !== null ? Number(quote.markup_percent) : 45);
     setDiscountAmount(Number(quote.discount_amount) || 0);
 
     const details = quote.details || {};
@@ -498,15 +518,18 @@ export default function CostEstimator({
     setSheetItems(Array.isArray(details.sheetItems) ? details.sheetItems : []);
     setEdgeItems(Array.isArray(details.edgeItems) ? details.edgeItems : []);
     setHardwareItems(Array.isArray(details.hardwareItems) ? details.hardwareItems : []);
+    if (details.overheadEstimate !== undefined) {
+      skipNextOverheadSyncRef.current = true;
+      setOverheadEstimate(details.overheadEstimate);
+    }
     if (details.workshopHours !== undefined) setWorkshopHours(details.workshopHours);
     if (details.installHours !== undefined) setInstallHours(details.installHours);
     if (details.hourlyWorkshopRate !== undefined) setHourlyWorkshopRate(details.hourlyWorkshopRate);
     if (details.hourlyInstallRate !== undefined) setHourlyInstallRate(details.hourlyInstallRate);
-    if (details.overheadEstimate !== undefined) setOverheadEstimate(details.overheadEstimate);
     if (details.validDays !== undefined) setValidDays(details.validDays);
 
     setActiveView('calculator');
-    showToast(`Presupuesto ${quote.quote_number} cargado en el cotizador interactivo.`);
+    showToast(`Presupuesto ${quote.quote_number} cargado en el cotizador para edición.`);
   };
 
   // Eliminar presupuesto
@@ -643,13 +666,29 @@ export default function CostEstimator({
           
           {/* Barra de Acciones del Presupuesto Actual */}
           <div className="bg-slate-900 text-white p-4 rounded-xl flex flex-wrap items-center justify-between gap-3 shadow-md border border-slate-800">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {editingQuoteId && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full">
+                  Editando {editingQuoteNumber}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingQuoteId(null);
+                      setEditingQuoteNumber('');
+                    }}
+                    className="hover:text-white cursor-pointer underline ml-1"
+                    title="Dejar de editar para guardar como presupuesto nuevo"
+                  >
+                    Nuevo
+                  </button>
+                </span>
+              )}
               <span className="text-xs font-bold text-slate-400">Total Cotizado Actual:</span>
               <span className="text-lg font-black text-amber-400">
                 {formatCurrency(finalPrice, currency)}
               </span>
               <span className="text-xs text-slate-400 hidden sm:inline">
-                ({markupPercent}% margen | {workshopHours + installHours} hs mano de obra)
+                ({isCustomPrice ? effectiveMarkupPercent : markupPercent}% margen | {workshopHours + installHours} hs mano de obra)
               </span>
             </div>
 
