@@ -170,10 +170,7 @@ export default function Catalog({
         { piece_name: 'Piso', qty: 1, length: 1164, width: 580, thickness: 18, material: 'Melamina 18mm', grain: 'Veta a lo largo', edge_L1: '2mm', edge_L2: 'No', edge_W1: 'No', edge_W2: 'No', notes: '' },
         { piece_name: 'Frente Puerta', qty: 2, length: 710, width: 590, thickness: 18, material: 'Melamina 18mm', grain: 'Veta a lo largo', edge_L1: '2mm', edge_L2: '2mm', edge_W1: '2mm', edge_W2: '2mm', notes: '' }
       ],
-      fittings: [
-        { name: 'Bisagras Cazoleta 35mm Cierre Suave', qty: 4, unit_cost: 2800 },
-        { name: 'Tiradores Barral Aluminio 160mm', qty: 2, unit_cost: 3200 }
-      ]
+      fittings: []
     });
     setIsEditorOpen(true);
   };
@@ -662,16 +659,35 @@ export default function Catalog({
                             <span className="text-[10px] text-slate-400">{bp.size} • {bp.upload_date}</span>
                           </div>
                         </div>
-                        {bp.path && (
-                          <a
-                            href={bp.path}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="bg-white hover:bg-slate-100 text-amber-800 font-bold px-2.5 py-1.5 rounded-lg border border-slate-300 flex items-center gap-1 shrink-0"
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {bp.path && (
+                            <a
+                              href={bp.path}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="bg-white hover:bg-slate-100 text-amber-800 font-bold px-2.5 py-1.5 rounded-lg border border-slate-300 flex items-center gap-1 shrink-0"
+                            >
+                              <Eye className="w-3.5 h-3.5" /> Ver Plano
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!confirm(`¿Eliminar el plano "${bp.name}"?`)) return;
+                              try {
+                                const res = await api.deleteProductBlueprint(selectedProduct.id, i);
+                                setSelectedProduct(prev => prev ? { ...prev, blueprints: res.blueprints } : null);
+                                if (onRefresh) onRefresh();
+                              } catch (err) {
+                                alert('Error al eliminar plano: ' + err.message);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 cursor-pointer"
+                            title="Eliminar plano"
                           >
-                            <Eye className="w-3.5 h-3.5" /> Ver Plano
-                          </a>
-                        )}
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>

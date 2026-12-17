@@ -23,6 +23,7 @@ import { api } from '../services/api';
 export default function PurchasesPlanner({ 
   purchases = [], 
   orders = [], 
+  materials = [],
   onRefresh, 
   settings 
 }) {
@@ -42,6 +43,7 @@ export default function PurchasesPlanner({
   const [paymentMethod, setPaymentMethod] = useState('transferencia');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
   const [registerExpense, setRegisterExpense] = useState(true);
+  const [syncToMaterialMaster, setSyncToMaterialMaster] = useState(true);
 
   // Formulario de Compra
   const [formData, setFormData] = useState({
@@ -160,18 +162,37 @@ export default function PurchasesPlanner({
     setRegisterExpense(true);
   };
 
-  // Confirmar y Marcar como Comprado
+  // Confirmar y Marcar como Comprado (y opcionalmente actualizar stock/costo en Maestro de Materiales)
   const handleConfirmPurchase = async (e) => {
     e.preventDefault();
     if (!confirmingPurchase) return;
 
     try {
+      const paidTotal = Number(actualAmount) || 0;
       await api.markPurchased(confirmingPurchase.id, {
-        actual_amount: Number(actualAmount) || 0,
+        actual_amount: paidTotal,
         payment_method: paymentMethod,
         date: purchaseDate,
         register_expense: registerExpense
       });
+
+      // Si coincide con un insumo del Maestro de Materiales y el usuario dejó tildada la sincronización
+      if (syncToMaterialMaster && (materials || []).length > 0) {
+        const cleanItem = String(confirmingPurchase.item_name || '').trim().toLowerCase();
+        const matchedMat = (materials || []).find(m =>
+          cleanItem === String(m.name || '').trim().toLowerCase() ||
+          cleanItem.startsWith(String(m.name || '').trim().toLowerCase())
+        );
+        if (matchedMat) {
+          const qtyBought = Number(confirmingPurchase.quantity) || 1;
+          const unitPaid = paidTotal > 0 && qtyBought > 0 ? Math.round(paidTotal / qtyBought) : matchedMat.unit_cost;
+          await api.updateMaterial(matchedMat.id, {
+            ...matchedMat,
+            unit_cost: unitPaid || matchedMat.unit_cost,
+            stock_quantity: (Number(matchedMat.stock_quantity) || 0) + qtyBought
+          });
+        }
+      }
 
       alert('¡Compra registrada como realizada' + (registerExpense ? ' e ingresada al libro de caja!' : '!'));
       setConfirmingPurchase(null);
@@ -451,8 +472,8 @@ export default function PurchasesPlanner({
 
       {/* MODAL CREAR / EDITAR COMPRA */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl max-w-lg w-full p-6 border border-slate-200 dark:border-slate-800">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl max-w-lg w-full max-h-[92dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 border border-slate-200 dark:border-slate-800">
             
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-base font-bold flex items-center gap-2">
@@ -461,7 +482,7 @@ export default function PurchasesPlanner({
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-200 font-bold"
+                className="text-slate-400 hover:text-slate-200 font-bold cursor-pointer"
               >
                 ✕
               </button>
@@ -469,6 +490,49 @@ export default function PurchasesPlanner({
 
             <form onSubmit={handleSavePurchase} className="mt-4 space-y-3.5">
               
+              {(materials || []).length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-amber-800 mb-1">
+                    Elegir del Maestro de Materiales (opcional)
+                  </label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const mat = (materials || []).find(m => String(m.id) === String(e.target.value));
+                      if (!mat) return;
+                      const catMap = {
+                        placas: 'maderas_placas',
+                        maderas: 'maderas_placas',
+                        herrajes: 'herrajes',
+                        tapacantos: 'insumos_taller',
+                        acabados: 'insumos_taller',
+                        consumibles: 'insumos_taller'
+                      };
+                      const unitMap = ['unidad', 'placa', 'par', 'metro', 'litro', 'kg'];
+                      const qty = Number(formData.quantity) || 1;
+                      const uCost = Number(mat.unit_cost) || 0;
+                      setFormData(prev => ({
+                        ...prev,
+                        item_name: mat.name,
+                        category: catMap[mat.category] || 'otros',
+                        unit: unitMap.includes(mat.unit) ? mat.unit : 'unidad',
+                        estimated_unit_cost: uCost,
+                        estimated_total: qty * uCost,
+                        supplier: mat.supplier || prev.supplier
+                      }));
+                    }}
+                    className="w-full text-xs p-2 border border-amber-300 bg-amber-50/70 text-amber-900 font-bold rounded-lg cursor-pointer"
+                  >
+                    <option value="">+ Autocompletar desde Maestro de Materiales...</option>
+                    {materials.map(m => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} — {formatCurrency(m.unit_cost, currency)}/{m.unit} {m.supplier ? `(${m.supplier})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Insumo / Material a Comprar
@@ -518,15 +582,17 @@ export default function PurchasesPlanner({
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Cantidad</label>
                   <input
                     type="number"
-                    min="1"
-                    step="0.5"
+                    min="0.1"
+                    step="any"
                     value={formData.quantity}
                     onChange={(e) => {
-                      const qty = parseFloat(e.target.value) || 1;
+                      const raw = e.target.value;
+                      const qty = parseFloat(raw);
+                      const numericQty = Number.isFinite(qty) ? qty : 0;
                       setFormData({
                         ...formData,
-                        quantity: qty,
-                        estimated_total: qty * (Number(formData.estimated_unit_cost) || 0)
+                        quantity: raw === '' ? '' : numericQty,
+                        estimated_total: numericQty * (Number(formData.estimated_unit_cost) || 0)
                       });
                     }}
                     className="w-full text-xs p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-center font-bold"
@@ -651,8 +717,8 @@ export default function PurchasesPlanner({
 
       {/* MODAL CONFIRMAR COMPRA Y REGISTRAR EN CAJA */}
       {confirmingPurchase && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl max-w-md w-full max-h-[92dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 border border-slate-200 dark:border-slate-800">
             
             <h3 className="text-base font-bold flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-600" />
@@ -704,19 +770,34 @@ export default function PurchasesPlanner({
                 />
               </div>
 
-              <div className="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-lg border border-slate-200 dark:border-slate-700">
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800 dark:text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={registerExpense}
-                    onChange={(e) => setRegisterExpense(e.target.checked)}
-                    className="w-4 h-4 text-emerald-600 rounded"
-                  />
-                  Registrar automáticamente como Egreso en la Caja Diaria
-                </label>
-                <span className="text-[10px] text-slate-500 block mt-1 pl-6">
-                  Descontará este valor del saldo de caja y quedará asentado en el libro contable.
-                </span>
+              <div className="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-lg border border-slate-200 dark:border-slate-700 space-y-2.5">
+                <div>
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={registerExpense}
+                      onChange={(e) => setRegisterExpense(e.target.checked)}
+                      className="w-4 h-4 text-emerald-600 rounded"
+                    />
+                    Registrar automáticamente como Egreso en la Caja Diaria
+                  </label>
+                  <span className="text-[10px] text-slate-500 block mt-1 pl-6">
+                    Descontará este valor del saldo de caja y quedará asentado en el libro contable.
+                  </span>
+                </div>
+                {(materials || []).length > 0 && (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={syncToMaterialMaster}
+                        onChange={(e) => setSyncToMaterialMaster(e.target.checked)}
+                        className="w-4 h-4 text-amber-600 rounded"
+                      />
+                      Sumar al stock y actualizar costo si existe en Maestro de Materiales
+                    </label>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">

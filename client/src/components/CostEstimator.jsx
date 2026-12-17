@@ -28,11 +28,12 @@ import {
   Ban,
   AlertTriangle
 } from 'lucide-react';
-import { formatCurrency, formatDate, QUOTE_STATUSES, REJECTION_REASONS, CONTACT_CHANNELS, getContactChannelLabel } from '../utils/formatters';
+import { formatCurrency, formatDate, QUOTE_STATUSES, REJECTION_REASONS, CONTACT_CHANNELS, getContactChannelLabel, PAYMENT_METHODS } from '../utils/formatters';
 import { api } from '../services/api';
 
 export default function CostEstimator({ 
   materials, 
+  products = [],
   clients = [],
   settings, 
   onRefresh, 
@@ -363,48 +364,114 @@ export default function CostEstimator({
     }
   };
 
-  // Convertir cotización actual en Pedido de Producción
-  const handleCreateOrderFromQuote = async () => {
+  // Modal Confirmar Conversión a Pedido (con seña, medio de pago, entrega y prioridad)
+  const [convertModal, setConvertModal] = useState({
+    isOpen: false,
+    mode: 'current', // 'current' | 'list'
+    quote: null,
+    totalPrice: 0,
+    depositPaid: 0,
+    depositMethod: 'transferencia',
+    deliveryDate: new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10),
+    priority: 'normal'
+  });
+  const [isConvertingOrder, setIsConvertingOrder] = useState(false);
+
+  // Cargar datos base desde un mueble del Catálogo
+  const handleLoadProductFromCatalog = (prodId) => {
+    if (!prodId) return;
+    const prod = (products || []).find(p => String(p.id) === String(prodId));
+    if (!prod) return;
+    setProjectTitle(prod.name || '');
+    if (prod.estimated_hours) setWorkshopHours(Number(prod.estimated_hours) || 0);
+    if (prod.description && !notes) setNotes(prod.description);
+    if (Number(prod.materials_cost) > 0) {
+      setSheetItems([
+        {
+          material_id: '',
+          name: `Materiales base (${prod.name})`,
+          unit_cost: Number(prod.materials_cost),
+          quantity_sheets: 1,
+          waste_percent: defaultWastePercent
+        }
+      ]);
+    }
+    if (prod.markup_percent !== undefined && prod.markup_percent !== null) {
+      setMarkupPercent(Number(prod.markup_percent));
+    }
+    showToast(`Cargado diseño "${prod.name}" desde el Catálogo.`);
+  };
+
+  // Abrir modal de conversión desde el cotizador actual
+  const handleCreateOrderFromQuote = () => {
     if (!clientName.trim()) {
       alert('Por favor ingresá el nombre del cliente para generar el pedido.');
       return;
     }
+    setConvertModal({
+      isOpen: true,
+      mode: 'current',
+      quote: null,
+      totalPrice: finalPrice,
+      depositPaid: Math.round(finalPrice * 0.5),
+      depositMethod: 'transferencia',
+      deliveryDate: new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10),
+      priority: 'normal'
+    });
+  };
 
+  // Confirmar conversión desde modal (tanto del cotizador actual como del historial)
+  const handleConfirmConvertToOrder = async (e) => {
+    e.preventDefault();
     try {
-      // Primero guardar/actualizar el presupuesto como aprobado
-      const savedQuote = await handleSaveCurrentQuote('aprobado');
-      if (!savedQuote) return;
+      setIsConvertingOrder(true);
+      const depositAmt = Math.max(0, Math.round(Number(convertModal.depositPaid) || 0));
 
-      const orderNumber = `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
-      const depositAmt = Math.round(finalPrice * 0.5);
-      const balanceAmt = Math.max(0, Math.round(finalPrice - depositAmt));
-      await api.createOrder({
-        order_number: orderNumber,
-        client_id: clientId || savedQuote.client_id || null,
-        client_name: clientName,
-        client_phone: clientPhone,
-        client_address: clientAddress,
-        title: projectTitle,
-        status: 'confirmado',
-        priority: 'normal',
-        total_price: finalPrice,
-        deposit_paid: depositAmt,
-        balance_pending: balanceAmt,
-        estimated_cost: totalDirectCost,
-        delivery_date_promised: new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10),
-        notes: `Generado desde Presupuesto ${savedQuote.quote_number}.\n${notes}`,
-        installation_required: installHours > 0 ? 1 : 0,
-        contact_channel: contactChannel,
-        source_quote_id: savedQuote.id,
-        items: [{ name: projectTitle, qty: 1 }],
-        cutlist: []
-      });
+      if (convertModal.mode === 'list' && convertModal.quote) {
+        await api.convertToOrder(convertModal.quote.id, {
+          deposit_paid: depositAmt,
+          deposit_payment_method: convertModal.depositMethod,
+          delivery_date_promised: convertModal.deliveryDate,
+          priority: convertModal.priority
+        });
+        showToast(`¡Presupuesto ${convertModal.quote.quote_number} aprobado y convertido en pedido!`);
+      } else {
+        const savedQuote = await handleSaveCurrentQuote('aprobado');
+        if (!savedQuote) return;
+        const orderNumber = `TK-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+        const balanceAmt = Math.max(0, Math.round(finalPrice - depositAmt));
+        await api.createOrder({
+          order_number: orderNumber,
+          client_id: clientId || savedQuote.client_id || null,
+          client_name: clientName,
+          client_phone: clientPhone,
+          client_address: clientAddress,
+          title: projectTitle,
+          status: 'confirmado',
+          priority: convertModal.priority,
+          total_price: finalPrice,
+          deposit_paid: depositAmt,
+          deposit_payment_method: convertModal.depositMethod,
+          balance_pending: balanceAmt,
+          estimated_cost: totalDirectCost,
+          delivery_date_promised: convertModal.deliveryDate,
+          notes: `Generado desde Presupuesto ${savedQuote.quote_number}.\n${notes}`,
+          installation_required: installHours > 0 ? 1 : 0,
+          contact_channel: contactChannel,
+          source_quote_id: savedQuote.id,
+          items: [{ name: projectTitle, qty: 1 }],
+          cutlist: []
+        });
+        showToast(`¡Presupuesto ${savedQuote.quote_number} aprobado y Pedido ${orderNumber} creado en taller!`);
+      }
 
-      showToast(`¡Presupuesto ${savedQuote.quote_number} aprobado y Pedido ${orderNumber} creado con éxito en taller!`);
+      setConvertModal(prev => ({ ...prev, isOpen: false }));
       await loadQuotesData();
       if (onRefresh) onRefresh();
     } catch (err) {
-      alert('Error al crear pedido: ' + err.message);
+      alert('Error al convertir en pedido: ' + err.message);
+    } finally {
+      setIsConvertingOrder(false);
     }
   };
 
@@ -475,19 +542,19 @@ export default function CostEstimator({
     }
   };
 
-  // Aprobar un presupuesto desde el listado
-  const handleApproveFromList = async (quote) => {
-    if (!confirm(`¿Confirmás la aprobación del presupuesto ${quote.quote_number} de ${quote.client_name}? Se generará automáticamente un pedido de producción en taller.`)) {
-      return;
-    }
-    try {
-      await api.convertToOrder(quote.id);
-      showToast(`¡Presupuesto ${quote.quote_number} aprobado y convertido en pedido de producción!`);
-      await loadQuotesData();
-      if (onRefresh) onRefresh();
-    } catch (err) {
-      alert('Error al aprobar presupuesto: ' + err.message);
-    }
+  // Aprobar un presupuesto desde el listado (abre modal de confirmación con seña y medio de pago)
+  const handleApproveFromList = (quote) => {
+    const total = Number(quote.final_price) || 0;
+    setConvertModal({
+      isOpen: true,
+      mode: 'list',
+      quote,
+      totalPrice: total,
+      depositPaid: Math.round(total * 0.5),
+      depositMethod: 'transferencia',
+      deliveryDate: new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10),
+      priority: 'normal'
+    });
   };
 
   // Cargar datos de un presupuesto en el cotizador interactivo
@@ -747,23 +814,39 @@ export default function CostEstimator({
                   <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
                     1. Datos del Cliente & Proyecto
                   </h2>
-                  {selectedClientObj && (
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                        <CheckCircle2 className="w-3 h-3" /> Cliente del Maestro
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setClientId(null);
-                          setSelectedClientObj(null);
-                        }}
-                        className="text-slate-500 hover:text-slate-800 underline font-semibold cursor-pointer"
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(products || []).length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => handleLoadProductFromCatalog(e.target.value)}
+                        className="text-xs border border-amber-300 bg-amber-50/70 text-amber-900 font-bold rounded-lg px-2.5 py-1 cursor-pointer max-w-full sm:max-w-[230px]"
                       >
-                        Cambiar / Nuevo
-                      </button>
-                    </div>
-                  )}
+                        <option value="">+ Cargar desde Catálogo...</option>
+                        {products.map(p => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.estimated_hours || 0} hs)
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {selectedClientObj && (
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                          <CheckCircle2 className="w-3 h-3" /> Cliente del Maestro
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setClientId(null);
+                            setSelectedClientObj(null);
+                          }}
+                          className="text-slate-500 hover:text-slate-800 underline font-semibold cursor-pointer"
+                        >
+                          Cambiar / Nuevo
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {(clients || []).length > 0 && (
@@ -1433,12 +1516,14 @@ export default function CostEstimator({
                     <span>Placas & Tableros:</span>
                     <span className="font-semibold text-white">{formatCurrency(totalSheetsCost, currency)}</span>
                   </div>
+                  {totalEdgesCost > 0 && (
+                    <div className="flex justify-between text-slate-300">
+                      <span>Tapacantos PVC:</span>
+                      <span className="font-semibold text-white">{formatCurrency(totalEdgesCost, currency)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-slate-300">
-                    <span>Tapacantos PVC:</span>
-                    <span className="font-semibold text-white">{formatCurrency(totalEdgesCost, currency)}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-300">
-                    <span>Herrajes & Accesorios:</span>
+                    <span>Herrajes, Tapacantos & Otros:</span>
                     <span className="font-semibold text-white">{formatCurrency(totalHardwareCost, currency)}</span>
                   </div>
                   <div className="flex justify-between text-slate-300">
@@ -2149,6 +2234,133 @@ export default function CostEstimator({
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CONFIRMAR CONVERSIÓN A PEDIDO (SEÑA, MEDIO DE PAGO, ENTREGA Y PRIORIDAD) */}
+      {convertModal.isOpen && (
+        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[92dvh] overflow-y-auto overflow-x-hidden border border-slate-200">
+            <div className="bg-slate-900 text-white p-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black truncate">Confirmar Aprobación y Pedido</h3>
+                  <p className="text-[11px] text-slate-300 truncate">
+                    {convertModal.mode === 'list' && convertModal.quote
+                      ? `${convertModal.quote.quote_number} • ${convertModal.quote.client_name}`
+                      : `${clientName} • ${projectTitle || 'Nuevo Pedido'}`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConvertModal(prev => ({ ...prev, isOpen: false }))}
+                className="text-slate-400 hover:text-white p-1 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmConvertToOrder} className="p-4 sm:p-5 space-y-4">
+              <div className="bg-amber-50/70 p-3 rounded-xl border border-amber-200 flex items-center justify-between text-xs">
+                <span className="font-bold text-amber-900">Precio Total del Pedido:</span>
+                <span className="text-base font-black text-amber-800">
+                  {formatCurrency(convertModal.totalPrice, currency)}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-slate-700">Seña Cobrada ({currency})</label>
+                  <div className="flex items-center gap-1">
+                    {[0, 50, 100].map(pct => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setConvertModal(prev => ({ ...prev, depositPaid: Math.round(prev.totalPrice * (pct / 100)) }))}
+                        className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 hover:bg-amber-100 text-slate-700 border border-slate-200 cursor-pointer"
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={convertModal.depositPaid}
+                  onChange={(e) => setConvertModal(prev => ({ ...prev, depositPaid: e.target.value }))}
+                  className="w-full text-base font-black p-2.5 border border-slate-300 rounded-lg text-emerald-700 bg-white"
+                />
+                <div className="text-[11px] text-slate-500 flex justify-between">
+                  <span>Saldo pendiente:</span>
+                  <b className="text-amber-700">
+                    {formatCurrency(Math.max(0, Math.round(convertModal.totalPrice - (Number(convertModal.depositPaid) || 0))), currency)}
+                  </b>
+                </div>
+              </div>
+
+              {Number(convertModal.depositPaid) > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Medio de Pago de la Seña (ingresa a Caja)</label>
+                  <select
+                    value={convertModal.depositMethod}
+                    onChange={(e) => setConvertModal(prev => ({ ...prev, depositMethod: e.target.value }))}
+                    className="w-full text-xs p-2.5 border border-emerald-300 rounded-lg bg-white font-bold"
+                  >
+                    {Object.entries(PAYMENT_METHODS).map(([k, label]) => (
+                      <option key={k} value={k}>{label}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Fecha de Entrega Prometida</label>
+                  <input
+                    type="date"
+                    required
+                    value={convertModal.deliveryDate}
+                    onChange={(e) => setConvertModal(prev => ({ ...prev, deliveryDate: e.target.value }))}
+                    className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Prioridad</label>
+                  <select
+                    value={convertModal.priority}
+                    onChange={(e) => setConvertModal(prev => ({ ...prev, priority: e.target.value }))}
+                    className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white font-semibold"
+                  >
+                    <option value="normal">Normal</option>
+                    <option value="alta">Alta</option>
+                    <option value="urgente">Urgente 🔥</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConvertModal(prev => ({ ...prev, isOpen: false }))}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isConvertingOrder}
+                  className="px-4 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {isConvertingOrder ? 'Creando pedido...' : 'Aprobar y Crear Pedido'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

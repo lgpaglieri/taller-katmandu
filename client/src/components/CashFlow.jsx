@@ -18,7 +18,8 @@ import {
   SlidersHorizontal,
   CheckCircle2,
   AlertCircle,
-  X
+  X,
+  Download
 } from 'lucide-react';
 import { formatCurrency, formatDate, CATEGORY_LABELS, PAYMENT_METHODS } from '../utils/formatters';
 import { api } from '../services/api';
@@ -51,8 +52,13 @@ export default function CashFlow({
   const [filterType, setFilterType] = useState('all'); // 'all' | 'ingreso' | 'egreso' | 'ajustes'
   const [filterCategory, setFilterCategory] = useState('all');
   const [filterMethod, setFilterMethod] = useState('all');
+  const [filterMonth, setFilterMonth] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [notice, setNotice] = useState(null);
+
+  const availableMonths = Array.from(
+    new Set(transactions.map(t => (t.date || '').slice(0, 7)).filter(m => /^\d{4}-\d{2}$/.test(m)))
+  ).sort((a, b) => b.localeCompare(a));
 
   // Modal Ajuste / Arqueo de Saldo de Caja
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
@@ -163,13 +169,37 @@ export default function CashFlow({
       (filterType === 'ajustes' ? tx.category === 'ajuste_saldo' : tx.type === filterType);
     const matchesCategory = filterCategory === 'all' || tx.category === filterCategory;
     const matchesMethod = filterMethod === 'all' || tx.payment_method === filterMethod;
+    const matchesMonth = filterMonth === 'all' || String(tx.date || '').startsWith(filterMonth);
     const matchesSearch = 
       (tx.description || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       (CATEGORY_LABELS[tx.category] || tx.category).toLowerCase().includes(searchQuery.toLowerCase()) ||
       (tx.client_name || '').toLowerCase().includes(searchQuery.toLowerCase());
 
-    return matchesType && matchesCategory && matchesMethod && matchesSearch;
+    return matchesType && matchesCategory && matchesMethod && matchesMonth && matchesSearch;
   });
+
+  const handleExportExcel = async () => {
+    try {
+      const XLSX = await import('xlsx');
+      const rows = filteredTransactions.map(tx => ({
+        Fecha: tx.date || '',
+        Tipo: tx.type === 'ingreso' ? 'Ingreso' : 'Egreso',
+        Categoria: CATEGORY_LABELS[tx.category] || tx.category,
+        Medio_de_Pago: PAYMENT_METHODS[tx.payment_method] || tx.payment_method,
+        Monto: tx.type === 'ingreso' ? Number(tx.amount) || 0 : -(Number(tx.amount) || 0),
+        Pedido: tx.order_number || '',
+        Cliente: tx.client_name || '',
+        Detalle: tx.description || ''
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Movimientos_Caja');
+      const suffix = filterMonth !== 'all' ? filterMonth : getTodayIso();
+      XLSX.writeFile(wb, `Taller_Katmandu_Caja_${suffix}.xlsx`);
+    } catch (err) {
+      alert('Error al exportar Excel: ' + err.message);
+    }
+  };
 
   // Eliminar transacción
   const handleDelete = async (id) => {
@@ -319,6 +349,17 @@ export default function CashFlow({
           </select>
 
           <select
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+            className="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white"
+          >
+            <option value="all">Todas las Categorías</option>
+            {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+
+          <select
             value={filterMethod}
             onChange={(e) => setFilterMethod(e.target.value)}
             className="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white"
@@ -328,10 +369,33 @@ export default function CashFlow({
               <option key={k} value={k}>{v}</option>
             ))}
           </select>
+
+          {availableMonths.length > 0 && (
+            <select
+              value={filterMonth}
+              onChange={(e) => setFilterMonth(e.target.value)}
+              className="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white font-semibold"
+            >
+              <option value="all">Todos los Meses</option>
+              {availableMonths.map(m => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          )}
         </div>
 
-        {/* Botones Grandes Registrar y Ajustar Saldo */}
+        {/* Botones Grandes Registrar, Exportar y Ajustar Saldo */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={filteredTransactions.length === 0}
+            className="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold px-3 py-2 rounded-lg text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+            title="Exportar movimientos filtrados a Excel (.xlsx)"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Excel
+          </button>
           <button
             type="button"
             onClick={() => handleOpenAdjustModal(filterMethod !== 'all' ? filterMethod : 'efectivo')}

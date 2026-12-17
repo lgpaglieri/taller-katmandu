@@ -321,6 +321,7 @@ export default function App() {
         {activeTab === 'estimator' && (
           <CostEstimator
             materials={materials}
+            products={products}
             clients={clients}
             settings={settings}
             onRefresh={loadAllData}

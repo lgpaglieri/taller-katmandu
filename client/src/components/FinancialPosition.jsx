@@ -9,6 +9,7 @@ import {
   Building2, 
   CheckCircle, 
   AlertCircle, 
+  AlertTriangle,
   Info,
   Calendar,
   Layers,
@@ -60,9 +61,16 @@ export default function FinancialPosition({ summary, settings }) {
   // Posición financiera neta (Caja + A cobrar)
   const capitalDeTrabajo = (fin.saldoTotalDisponible || 0) + (fin.cuentasACobrar || 0);
 
-  // Cobertura de costos fijos en meses
-  const gastosFijos = eco.gastosFijosMensualesEstimados || 480000;
-  const mesesCobertura = gastosFijos > 0 ? (capitalDeTrabajo / gastosFijos).toFixed(1) : 0;
+  // Cobertura de costos fijos en meses (sin fallback inventado)
+  const gastosFijos = Number(eco.gastosFijosMensualesEstimados) || 0;
+  const mesesCoberturaNum = gastosFijos > 0 ? (capitalDeTrabajo / gastosFijos) : 0;
+  const mesesCobertura = gastosFijos > 0 ? mesesCoberturaNum.toFixed(1) : '—';
+  const beneficioOperativoDevengado = (Number(eco.margenBrutoTotal) || 0) - gastosFijos;
+  const liquidityStatus = (fin.saldoTotalDisponible || 0) < 0 || (gastosFijos > 0 && mesesCoberturaNum < 1)
+    ? 'critical'
+    : (gastosFijos > 0 && mesesCoberturaNum < 2)
+      ? 'warning'
+      : 'healthy';
 
   // Preparar datos para gráfico de barras histórico mensual
   const historyData = (eco.historicoMensual || []).map(h => ({
@@ -172,13 +180,33 @@ export default function FinancialPosition({ summary, settings }) {
             </div>
           </div>
 
-          {/* Semáforo de Liquidez */}
-          <div className="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200 flex items-start gap-3 text-xs text-emerald-900">
-            <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+          {/* Semáforo de Liquidez Dinámico */}
+          <div className={`p-3.5 rounded-xl border flex items-start gap-3 text-xs ${
+            liquidityStatus === 'critical'
+              ? 'bg-rose-50/70 border-rose-200 text-rose-900'
+              : liquidityStatus === 'warning'
+                ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+          }`}>
+            {liquidityStatus === 'healthy' ? (
+              <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className={`w-5 h-5 shrink-0 mt-0.5 ${liquidityStatus === 'critical' ? 'text-rose-600' : 'text-amber-600'}`} />
+            )}
             <div>
-              <span className="font-bold block">Diagnóstico de Liquidez: Estado Saludable</span>
-              <span className="text-[11px] text-emerald-800">
-                Tu caja actual más las señas y saldos a cobrar garantizan pagar insumos y costos operativos fijos sin necesidad de endeudarte.
+              <span className="font-bold block">
+                {liquidityStatus === 'critical'
+                  ? 'Diagnóstico de Liquidez: Atención Requerida'
+                  : liquidityStatus === 'warning'
+                    ? 'Diagnóstico de Liquidez: Cobertura Ajustada'
+                    : 'Diagnóstico de Liquidez: Estado Saludable'}
+              </span>
+              <span className="text-[11px] opacity-90">
+                {liquidityStatus === 'critical'
+                  ? 'Tu capital de trabajo actual cubre menos de 1 mes de costos fijos o la caja está negativa. Priorizá cobrar saldos pendientes y revisar gastos.'
+                  : liquidityStatus === 'warning'
+                    ? 'Tu capital de trabajo cubre entre 1 y 2 meses de costos fijos. Conviene sostener las señas del 50% para evitar tensiones de caja.'
+                    : 'Tu caja actual más los saldos a cobrar cubren cómodamente tus insumos y costos fijos mensuales.'}
               </span>
             </div>
           </div>
@@ -252,9 +280,21 @@ export default function FinancialPosition({ summary, settings }) {
               <span className="font-semibold">(-) Gastos Fijos Mensuales Taller (Alquiler, Luz, Amortización):</span>
               <span className="font-bold shrink-0 whitespace-nowrap">-{formatCurrency(eco.gastosFijosMensualesEstimados || 0, currency)}</span>
             </div>
-            <div className="flex justify-between items-center gap-2 p-2.5 rounded-lg bg-emerald-100/70 text-emerald-950 font-black text-sm border border-emerald-300">
-              <span>(=) Beneficio Operativo Neto Real:</span>
-              <span className="text-emerald-700 shrink-0 whitespace-nowrap">+{formatCurrency(eco.resultadoNetoCaja || 0, currency)}</span>
+            <div className={`flex justify-between items-center gap-2 p-2.5 rounded-lg font-black text-sm border ${
+              beneficioOperativoDevengado >= 0
+                ? 'bg-emerald-100/70 text-emerald-950 border-emerald-300'
+                : 'bg-rose-50 text-rose-900 border-rose-300'
+            }`}>
+              <span>(=) Resultado Operativo Devengado:</span>
+              <span className={`shrink-0 whitespace-nowrap ${beneficioOperativoDevengado >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                {beneficioOperativoDevengado >= 0 ? '+' : '-'}{formatCurrency(Math.abs(beneficioOperativoDevengado), currency)}
+              </span>
+            </div>
+            <div className="flex justify-between items-center gap-2 p-2 rounded-lg bg-slate-50 text-slate-600 border border-slate-200">
+              <span className="font-semibold">Saldo Neto Real en Caja (Ingresos − Egresos):</span>
+              <span className={`font-black shrink-0 whitespace-nowrap ${(eco.resultadoNetoCaja || 0) >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                {(eco.resultadoNetoCaja || 0) >= 0 ? '+' : '-'}{formatCurrency(Math.abs(eco.resultadoNetoCaja || 0), currency)}
+              </span>
             </div>
           </div>
 

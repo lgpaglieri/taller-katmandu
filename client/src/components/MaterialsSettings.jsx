@@ -392,13 +392,18 @@ export default function MaterialsSettings({
                     <th className="py-3 px-4">Nombre del Material</th>
                     <th className="py-3 px-4">Categoría</th>
                     <th className="py-3 px-4">Unidad</th>
+                    <th className="py-3 px-4 text-center">Stock</th>
                     <th className="py-3 px-4 text-right">Costo de Compra</th>
                     <th className="py-3 px-4">Proveedor Habitual</th>
                     <th className="py-3 px-4 text-center">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredMaterials.map(m => (
+                  {filteredMaterials.map(m => {
+                    const qty = Number(m.stock_quantity) || 0;
+                    const minQty = Number(m.min_stock) || 0;
+                    const isLowStock = minQty > 0 && qty <= minQty;
+                    return (
                     <tr key={m.id} className="hover:bg-slate-50 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-slate-500">{m.code}</td>
                       <td className="py-3 px-4">
@@ -411,6 +416,17 @@ export default function MaterialsSettings({
                         </span>
                       </td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{m.unit}</td>
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          isLowStock
+                            ? 'bg-rose-50 text-rose-700 border border-rose-300'
+                            : qty > 0
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-500'
+                        }`} title={minQty > 0 ? `Stock mínimo: ${minQty}` : 'Sin stock mínimo configurado'}>
+                          {qty} {isLowStock ? '⚠️' : ''}
+                        </span>
+                      </td>
                       <td className="py-3 px-4 text-right font-black text-sm text-slate-900">
                         {formatCurrency(m.unit_cost, currency)}
                       </td>
@@ -434,7 +450,8 @@ export default function MaterialsSettings({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -579,6 +596,41 @@ export default function MaterialsSettings({
                   value={workshopForm.waste_percent_sheets}
                   onChange={(e) => setWorkshopForm({ ...workshopForm, waste_percent_sheets: e.target.value })}
                   className="w-full text-xs p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Email del Taller (en Presupuestos)</label>
+                <input
+                  type="email"
+                  placeholder="taller@correo.com"
+                  value={workshopForm.email}
+                  onChange={(e) => setWorkshopForm({ ...workshopForm, email: e.target.value })}
+                  className="w-full text-xs p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Símbolo de Moneda</label>
+                <input
+                  type="text"
+                  maxLength="6"
+                  value={workshopForm.currency_symbol}
+                  onChange={(e) => setWorkshopForm({ ...workshopForm, currency_symbol: e.target.value })}
+                  className="w-full text-xs p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 font-bold"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Condiciones Comerciales / Pie de Presupuestos</label>
+                <textarea
+                  rows="2"
+                  placeholder="Ej: 50% de seña para congelar precio y reservar materiales. Saldo contra entrega..."
+                  value={workshopForm.quote_terms}
+                  onChange={(e) => setWorkshopForm({ ...workshopForm, quote_terms: e.target.value })}
+                  className="w-full text-xs p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800"
                 />
               </div>
             </div>
@@ -848,8 +900,8 @@ export default function MaterialsSettings({
 
       {/* MODAL CREAR / EDITAR MATERIAL */}
       {isMaterialModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-200">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[92dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 border border-slate-200">
             <h3 className="text-base font-bold text-slate-900 pb-3 border-b border-slate-100">
               {editingMaterial ? 'Editar Insumo de Carpintería' : 'Nuevo Insumo de Carpintería'}
             </h3>
@@ -937,6 +989,31 @@ export default function MaterialsSettings({
                   onChange={(e) => setMaterialForm({ ...materialForm, dimensions: e.target.value })}
                   className="w-full text-xs p-2 border border-slate-300 rounded-lg"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Stock Actual en Taller</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={materialForm.stock_quantity}
+                    onChange={(e) => setMaterialForm({ ...materialForm, stock_quantity: e.target.value })}
+                    className="w-full text-xs p-2 border border-slate-300 rounded-lg font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Stock Mínimo (Alerta)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={materialForm.min_stock}
+                    onChange={(e) => setMaterialForm({ ...materialForm, min_stock: e.target.value })}
+                    className="w-full text-xs p-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
