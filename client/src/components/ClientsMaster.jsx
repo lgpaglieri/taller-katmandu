@@ -25,6 +25,7 @@ import {
   Hammer
 } from 'lucide-react';
 import { api } from '../services/api';
+import { confirmAction } from '../utils/feedback';
 import {
   formatCurrency,
   formatDate,
@@ -238,9 +239,11 @@ export default function ClientsMaster({
   };
 
   const handleDeleteClient = async (client) => {
-    if (!confirm(`¿Eliminar a "${client.name}" del Maestro de Clientes? Sus pedidos y cotizaciones NO se borrarán.`)) {
-      return;
-    }
+    const ok = await confirmAction(
+      `¿Eliminar a "${client.name}" del Maestro de Clientes?\nSus pedidos y cotizaciones NO se borrarán.`,
+      { title: 'Eliminar Cliente', confirmLabel: 'Eliminar', danger: true }
+    );
+    if (!ok) return;
     try {
       await api.deleteClient(client.id);
       if (detailClient?.id === client.id) setDetailClient(null);

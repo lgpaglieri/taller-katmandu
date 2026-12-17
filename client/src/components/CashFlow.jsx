@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, formatDate, CATEGORY_LABELS, PAYMENT_METHODS } from '../utils/formatters';
 import { api } from '../services/api';
+import { confirmAction } from '../utils/feedback';
 
 const QUICK_ADJUST_REASONS = [
   'Saldo inicial de caja',
@@ -203,7 +204,12 @@ export default function CashFlow({
 
   // Eliminar transacción
   const handleDelete = async (id) => {
-    if (window.confirm('¿Seguro que deseas eliminar este movimiento de caja?')) {
+    const ok = await confirmAction('¿Seguro que deseas eliminar este movimiento de caja?', {
+      title: 'Eliminar Movimiento',
+      confirmLabel: 'Eliminar',
+      danger: true
+    });
+    if (ok) {
       try {
         await api.deleteTransaction(id);
         onRefresh();

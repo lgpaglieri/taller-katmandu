@@ -811,16 +811,23 @@ export default function CutOptimizerModal({
     `);
     iframeDoc.close();
 
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    };
+
     setTimeout(() => {
       try {
+        iframe.contentWindow.onafterprint = cleanup;
         iframe.contentWindow.focus();
         iframe.contentWindow.print();
       } catch (err) {
         console.warn('Iframe print falló:', err);
+        cleanup();
       } finally {
-        setTimeout(() => {
-          if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
-        }, 3000);
+        setTimeout(cleanup, 60000);
       }
     }, 300);
   };

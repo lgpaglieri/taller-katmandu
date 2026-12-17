@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, formatDate, CATEGORY_LABELS } from '../utils/formatters';
 import { api } from '../services/api';
+import { confirmAction } from '../utils/feedback';
 
 export default function PurchasesPlanner({ 
   purchases = [], 
@@ -204,7 +205,12 @@ export default function PurchasesPlanner({
 
   // Eliminar
   const handleDelete = async (id) => {
-    if (window.confirm('¿Seguro que deseas eliminar esta compra programada?')) {
+    const ok = await confirmAction('¿Seguro que deseas eliminar esta compra programada?', {
+      title: 'Eliminar Compra',
+      confirmLabel: 'Eliminar',
+      danger: true
+    });
+    if (ok) {
       try {
         await api.deletePurchase(id);
         onRefresh();

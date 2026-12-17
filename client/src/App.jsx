@@ -22,8 +22,35 @@ import LoginScreen from './components/LoginScreen';
 import { api } from './services/api';
 import { Hammer, Loader2, AlertCircle } from 'lucide-react';
 
+const VALID_TABS = new Set([
+  'dashboard', 'indicators', 'orders', 'clients', 'purchases',
+  'catalog', 'estimator', 'overhead', 'cashflow', 'financial', 'materials'
+]);
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTabState] = useState(() => {
+    const hash = window.location.hash.replace(/^#/, '');
+    return VALID_TABS.has(hash) ? hash : 'dashboard';
+  });
+
+  const setActiveTab = (tab) => {
+    const next = VALID_TABS.has(tab) ? tab : 'dashboard';
+    setActiveTabState(next);
+    if (window.location.hash !== `#${next}`) {
+      window.history.pushState(null, '', `#${next}`);
+    }
+  };
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const hash = window.location.hash.replace(/^#/, '');
+      if (VALID_TABS.has(hash)) {
+        setActiveTabState(hash);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 

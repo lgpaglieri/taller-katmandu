@@ -89,16 +89,23 @@ export default function PrintDeliveryReceiptModal({
     `);
     iframeDoc.close();
 
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    };
+
     setTimeout(() => {
       try {
+        iframe.contentWindow.onafterprint = cleanup;
         iframe.contentWindow.focus();
         iframe.contentWindow.print();
       } catch (err) {
         window.print();
+        cleanup();
       } finally {
-        setTimeout(() => {
-          if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
-        }, 3000);
+        setTimeout(cleanup, 60000);
       }
     }, 300);
   };
@@ -179,9 +186,11 @@ export default function PrintDeliveryReceiptModal({
             <span className="font-mono font-bold text-xs" style={{ color: '#000000' }}>{formatCurrency(depositPaid, currency)}</span>
           </div>
           <div className="pl-3 border-l-2 border-black" style={{ borderColor: '#000000' }}>
-            <span className="text-[8.5px] uppercase font-black block" style={{ color: '#000000' }}>SALDO COBRADO EN ENTREGA</span>
-            <span className="font-mono font-black text-xs px-1 border border-black inline-block mt-0.5" style={{ borderColor: '#000000', color: '#000000' }}>
-              {currency} _________________
+            <span className="text-[8.5px] uppercase font-black block" style={{ color: '#000000' }}>
+              {balancePending > 0 ? 'SALDO A COBRAR EN ENTREGA' : 'ESTADO DE PAGO'}
+            </span>
+            <span className="font-mono font-black text-xs px-1.5 border border-black inline-block mt-0.5" style={{ borderColor: '#000000', color: '#000000' }}>
+              {balancePending > 0 ? formatCurrency(balancePending, currency) : 'SALDADO ($ 0)'}
             </span>
           </div>
         </div>

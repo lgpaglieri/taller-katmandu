@@ -1,18 +1,22 @@
 import React from 'react';
 import { Printer, Hammer, X, Calendar, Phone, MapPin } from 'lucide-react';
 import { formatCurrency, formatDate } from '../utils/formatters';
+import { printElementInIframe } from '../utils/printElement';
 
 export default function PrintQuoteModal({ quoteData, settings, onClose }) {
   if (!quoteData) return null;
   const currency = settings?.currency_symbol || '$';
 
   const handlePrint = () => {
-    window.print();
+    printElementInIframe(
+      'printable-quote',
+      `Presupuesto - ${quoteData.client_name || 'Taller Katmandú'}`
+    );
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto border border-slate-200">
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-2.5 sm:p-4 overflow-y-auto print-modal-backdrop">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92dvh] overflow-y-auto border border-slate-200 print-modal-container">
         
         {/* Barra superior de control (no imprimible) */}
         <div className="bg-slate-900 text-white p-4 rounded-t-2xl flex items-center justify-between no-print sticky top-0 z-10">

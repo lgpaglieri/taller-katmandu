@@ -111,7 +111,7 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
   const mobileBottomItems = [
     { id: 'dashboard', label: 'Tablero', icon: LayoutDashboard },
     { id: 'orders', label: 'Pedidos', icon: Kanban },
-    { id: 'catalog', label: 'Catálogo', icon: Layers },
+    { id: 'estimator', label: 'Cotizador', icon: Calculator },
     { id: 'cashflow', label: 'Caja', icon: WalletCards },
   ];
 
@@ -204,8 +204,8 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
           </div>
         </div>
 
-        {/* Indicador de Auto-Ocultado */}
-        {!isPinned && (
+        {/* Indicador de Auto-Ocultado (solo PC escritorio) */}
+        {isDesktop && !isPinned && (
           <div className="bg-slate-950/40 px-4 py-1.5 text-[10px] text-amber-400/80 border-b border-slate-800/60 flex items-center justify-between">
             <span>⚡ Menú lateral activo</span>
             <span className="text-slate-500">Se oculta al retirar cursor</span>

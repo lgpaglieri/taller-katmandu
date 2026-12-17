@@ -16,7 +16,7 @@ import {
   Layers,
   Calculator
 } from 'lucide-react';
-import { formatCurrency, formatDate, ORDER_STATUSES, CATEGORY_LABELS } from '../utils/formatters';
+import { formatCurrency, formatDate, ORDER_STATUSES, CATEGORY_LABELS, getDeliveryUrgency } from '../utils/formatters';
 
 export default function Dashboard({ 
   summary, 
@@ -210,8 +210,7 @@ export default function Dashboard({
             <div className="space-y-3">
               {upcomingDeliveries.map((order) => {
                 const statusInfo = ORDER_STATUSES.find(s => s.id === order.status) || { label: order.status, color: 'bg-slate-100 text-slate-700' };
-                const daysDiff = Math.ceil((new Date(order.delivery_date_promised) - new Date()) / (1000 * 60 * 60 * 24));
-                const isUrgent = daysDiff <= 5;
+                const urgency = getDeliveryUrgency(order.delivery_date_promised, order.status);
 
                 return (
                   <div
@@ -220,14 +219,15 @@ export default function Dashboard({
                     className="p-3.5 rounded-lg border border-slate-100 hover:border-amber-300 hover:bg-amber-50/20 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer"
                   >
                     <div className="flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-bold text-slate-500">{order.order_number}</span>
                         <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${statusInfo.color}`}>
                           {statusInfo.label}
                         </span>
-                        {isUrgent && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
-                            <AlertTriangle className="w-3 h-3" /> Faltan {daysDiff} días
+                        {urgency && (
+                          <span className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full ${urgency.badgeClass}`}>
+                            {urgency.type === 'overdue' && <AlertTriangle className="w-3 h-3" />}
+                            {urgency.label}
                           </span>
                         )}
                       </div>

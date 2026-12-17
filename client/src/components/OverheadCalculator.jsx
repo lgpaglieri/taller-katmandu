@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { printElementInIframe } from '../utils/printElement';
 import { 
   Factory, 
   Plus, 
@@ -527,7 +528,7 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
     : 0;
 
   return (
-    <div className="space-y-6">
+    <div id="printable-overhead-report" className="space-y-6">
       
       {/* 1. ENCABEZADO PRINCIPAL KMND */}
       <div className="bg-gradient-to-r from-[#463a2c] via-[#3a4537] to-[#496566] p-5 sm:p-6 rounded-2xl text-white shadow-lg border border-[#bcbcba]/30">
@@ -554,7 +555,7 @@ export default function OverheadCalculator({ settings, onRefreshSettings }) {
               Sincronizar con Cotizador
             </button>
             <button
-              onClick={() => window.print()}
+              onClick={() => printElementInIframe('printable-overhead-report', 'Estructura de Carga Fabril - Taller Katmandú')}
               className="bg-[#26211a]/80 hover:bg-[#26211a] text-[#f4f3f0] font-semibold text-xs px-3.5 py-2 rounded-xl border border-[#bcbcba]/30 flex items-center gap-1.5 cursor-pointer no-print transition-colors"
             >
               <Printer className="w-4 h-4" />

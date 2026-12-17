@@ -25,6 +25,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { api } from '../services/api';
+import { confirmAction } from '../utils/feedback';
 import {
   formatCurrency,
   CONTACT_CHANNELS,
@@ -122,7 +123,12 @@ export default function BusinessIndicators({ settings }) {
   };
 
   const handleDeleteSpend = async (id) => {
-    if (!confirm('¿Eliminar este registro de inversión publicitaria?')) return;
+    const ok = await confirmAction('¿Eliminar este registro de inversión publicitaria?', {
+      title: 'Eliminar Inversión',
+      confirmLabel: 'Eliminar',
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.deleteMarketingSpend(id);
       await loadIndicators(selectedMonth || undefined);

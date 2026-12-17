@@ -663,7 +663,7 @@ export default function CostEstimator({
       
       {/* Toast Notificación */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-amber-500/50 flex items-center gap-2 text-xs animate-in slide-in-from-bottom">
+        <div className="fixed bottom-20 md:bottom-5 right-4 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-amber-500/50 flex items-center gap-2 text-xs animate-in slide-in-from-bottom">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="font-semibold">{toastMessage}</span>
         </div>
