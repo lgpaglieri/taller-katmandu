@@ -13,7 +13,7 @@ import {
   CheckCircle2,
   Trash2
 } from 'lucide-react';
-import { parseCutlist, parseCutlistFromText } from '../utils/cutlistParser';
+import { parseExcelBufferToTsv, parseCutlistFromText } from '../utils/cutlistParser';
 
 const POLYBOARD_EXAMPLE = `Lista de Corte (Dimensiones Totales) MELA_BL, 18.00
 Num	Referencia	Altura	Anchura	Cantidad	Fibra	Canto Izqu...	Canto Dere...
@@ -49,7 +49,7 @@ export default function ImportCutlistModal({
   const [selectedThickness, setSelectedThickness] = useState(18);
   const [importMode, setImportMode] = useState('replace'); // 'replace' | 'append'
   const [selectedIndices, setSelectedIndices] = useState(new Set());
-  const [fileBuffer, setFileBuffer] = useState(null);
+  const [excelError, setExcelError] = useState('');
   const [materialMappings, setMaterialMappings] = useState({});
   const [applySingleMaterial, setApplySingleMaterial] = useState(false);
 
@@ -58,15 +58,10 @@ export default function ImportCutlistModal({
     return materials.filter(m => m.category === 'placas' || m.unit === 'placa');
   }, [materials]);
 
-  // Ejecutar el parseo cuando cambia el texto, buffer, material o espesor
+  // Ejecutar el parseo cuando cambia el texto, material o espesor
   const parseResult = useMemo(() => {
-    if (fileBuffer) {
-      return parseCutlist({
-        fileBuffer,
-        fileName,
-        defaultMaterial: selectedMaterial || 'Melamina 18mm',
-        defaultThickness: Number(selectedThickness) || 18
-      });
+    if (excelError) {
+      return { success: false, error: excelError, pieces: [], detectedMaterial: '', detectedThickness: 18 };
     }
 
     if (inputText.trim()) {
@@ -78,7 +73,7 @@ export default function ImportCutlistModal({
     }
 
     return { success: false, pieces: [], detectedMaterial: '', detectedThickness: 18 };
-  }, [inputText, fileBuffer, fileName, selectedMaterial, selectedThickness]);
+  }, [inputText, excelError, selectedMaterial, selectedThickness]);
 
   // Lista de materiales únicos detectados en las piezas del despiece
   const detectedMaterials = useMemo(() => {
@@ -144,14 +139,21 @@ export default function ImportCutlistModal({
     if (!file) return;
 
     setFileName(file.name);
-    const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
+    setExcelError('');
+    const lowerName = file.name.toLowerCase();
+    const isExcel = lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls');
 
     if (isExcel) {
       const reader = new FileReader();
-      reader.onload = (event) => {
-        const buffer = event.target?.result;
-        setFileBuffer(buffer);
-        setInputText('');
+      reader.onload = async (event) => {
+        try {
+          const buffer = event.target?.result;
+          const tsvText = await parseExcelBufferToTsv(buffer);
+          setInputText(tsvText);
+        } catch (err) {
+          setExcelError('No se pudo leer el archivo Excel: ' + (err?.message || 'formato inválido'));
+          setInputText('');
+        }
       };
       reader.readAsArrayBuffer(file);
     } else {
@@ -160,7 +162,6 @@ export default function ImportCutlistModal({
       reader.onload = (event) => {
         const text = event.target?.result;
         setInputText(String(text || ''));
-        setFileBuffer(null);
       };
       reader.readAsText(file);
     }
@@ -172,28 +173,28 @@ export default function ImportCutlistModal({
       if (navigator.clipboard && navigator.clipboard.readText) {
         const clipText = await navigator.clipboard.readText();
         if (clipText) {
+          setExcelError('');
           setInputText(clipText);
-          setFileBuffer(null);
           setFileName('');
         }
       } else {
         alert('Podés pegar directamente con Ctrl + V dentro del cuadro de texto.');
       }
-    } catch (err) {
+    } catch {
       alert('Por favor presioná Ctrl + V dentro del cuadro de texto para pegar.');
     }
   };
 
   // Cargar ejemplo del usuario (Tabla o CSV)
   const handleLoadExample = () => {
+    setExcelError('');
     setInputText(POLYBOARD_EXAMPLE);
-    setFileBuffer(null);
     setFileName('');
   };
 
   const handleLoadCsvExample = () => {
+    setExcelError('');
     setInputText(POLYBOARD_CSV_EXAMPLE);
-    setFileBuffer(null);
     setFileName('');
   };
 
@@ -339,7 +340,7 @@ export default function ImportCutlistModal({
                 {inputText && (
                   <button
                     type="button"
-                    onClick={() => { setInputText(''); setFileBuffer(null); setFileName(''); }}
+                    onClick={() => { setInputText(''); setExcelError(''); setFileName(''); }}
                     className="text-xs text-rose-600 hover:bg-rose-50 px-2 py-1.5 rounded-lg transition-colors cursor-pointer"
                     title="Limpiar texto"
                   >
@@ -361,7 +362,7 @@ export default function ImportCutlistModal({
                 value={inputText}
                 onChange={(e) => {
                   setInputText(e.target.value);
-                  setFileBuffer(null);
+                  setExcelError('');
                   setFileName('');
                 }}
                 placeholder={`Lista de Corte (Dimensiones Totales) MELA_BL, 18.00\nNum\tReferencia\tAltura\tAnchura\tCantidad\tFibra\n1\tTecho\t764.00\t400.00\t1\tNo\n2\tSuelo\t764.00\t400.00\t1\tNo\n3\tLateral Derecho\t2000.00\t400.00\t2\tNo...`}

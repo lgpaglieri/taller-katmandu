@@ -508,34 +508,38 @@ export default function CutOptimizerModal({
   };
 
   // Atajos de teclado cuando hay una pieza seleccionada (flechas para mover, R para rotar, Esc para deseleccionar)
-  useEffect(() => {
+  const keyActionRef = useRef(null);
+  keyActionRef.current = (e) => {
     if (!selectedPiece) return;
-    const onKeyDown = (e) => {
-      const tag = e.target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      const step = e.shiftKey ? 1 : 10;
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        updatePieceManualPosition(selectedPiece, selectedPiece.x - step, selectedPiece.y);
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        updatePieceManualPosition(selectedPiece, selectedPiece.x + step, selectedPiece.y);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        updatePieceManualPosition(selectedPiece, selectedPiece.x, selectedPiece.y - step);
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        updatePieceManualPosition(selectedPiece, selectedPiece.x, selectedPiece.y + step);
-      } else if (e.key === 'r' || e.key === 'R') {
-        e.preventDefault();
-        handleRotateSelectedPiece(selectedPiece);
-      } else if (e.key === 'Escape') {
-        setSelectedPieceId(null);
-      }
-    };
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const step = e.shiftKey ? 1 : 10;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      updatePieceManualPosition(selectedPiece, selectedPiece.x - step, selectedPiece.y);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      updatePieceManualPosition(selectedPiece, selectedPiece.x + step, selectedPiece.y);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      updatePieceManualPosition(selectedPiece, selectedPiece.x, selectedPiece.y - step);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      updatePieceManualPosition(selectedPiece, selectedPiece.x, selectedPiece.y + step);
+    } else if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      handleRotateSelectedPiece(selectedPiece);
+    } else if (e.key === 'Escape') {
+      setSelectedPieceId(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedPieceId) return;
+    const onKeyDown = (e) => keyActionRef.current?.(e);
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, [selectedPieceId]);
 
   // Verifica si una pieza particular tiene permitido el giro por veta
   const isPieceRotationAllowed = (origIdx) => {

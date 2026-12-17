@@ -81,7 +81,31 @@ function allQuery(sql, params = []) {
   });
 }
 
+// Cola serializada para transacciones SQLite (evita colisiones "cannot start a transaction within a transaction")
+let txQueue = Promise.resolve();
+function withTransaction(fn) {
+  const run = txQueue.then(async () => {
+    await runQuery('BEGIN TRANSACTION');
+    try {
+      const result = await fn();
+      await runQuery('COMMIT');
+      return result;
+    } catch (err) {
+      try { await runQuery('ROLLBACK'); } catch {}
+      throw err;
+    }
+  });
+  txQueue = run.catch(() => {});
+  return run;
+}
+
 async function initDatabase() {
+  // Configuración de robustez, concurrencia e integridad referencial en SQLite
+  await runQuery('PRAGMA journal_mode = WAL');
+  await runQuery('PRAGMA synchronous = NORMAL');
+  await runQuery('PRAGMA busy_timeout = 5000');
+  await runQuery('PRAGMA foreign_keys = ON');
+
   // Configuración del taller
   await runQuery(`
     CREATE TABLE IF NOT EXISTS settings (
@@ -398,6 +422,27 @@ async function initDatabase() {
       }
       await runQuery("UPDATE quotes SET client_id = ? WHERE id = ?", [cid, q.id]);
     }
+  }
+
+  // Índices secundarios para consultas rápidas de caja, pedidos, clientes e indicadores
+  const indexes = [
+    "CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date DESC, id DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_transactions_order_id ON transactions(order_id)",
+    "CREATE INDEX IF NOT EXISTS idx_transactions_type_method ON transactions(type, payment_method)",
+    "CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)",
+    "CREATE INDEX IF NOT EXISTS idx_orders_client_id ON orders(client_id)",
+    "CREATE INDEX IF NOT EXISTS idx_orders_source_quote_id ON orders(source_quote_id)",
+    "CREATE INDEX IF NOT EXISTS idx_orders_order_date ON orders(order_date)",
+    "CREATE INDEX IF NOT EXISTS idx_quotes_status ON quotes(status)",
+    "CREATE INDEX IF NOT EXISTS idx_quotes_client_id ON quotes(client_id)",
+    "CREATE INDEX IF NOT EXISTS idx_quotes_date ON quotes(date)",
+    "CREATE INDEX IF NOT EXISTS idx_purchases_status_date ON purchases(status, target_date)",
+    "CREATE INDEX IF NOT EXISTS idx_purchases_order_id ON purchases(order_id)",
+    "CREATE INDEX IF NOT EXISTS idx_overhead_category ON overhead_items(category)",
+    "CREATE INDEX IF NOT EXISTS idx_marketing_spends_month ON marketing_spends(month)"
+  ];
+  for (const idxSql of indexes) {
+    try { await runQuery(idxSql); } catch {}
   }
 
   await seedInitialData();
@@ -1043,6 +1088,7 @@ module.exports = {
   runQuery,
   getQuery,
   allQuery,
+  withTransaction,
   initDatabase,
   dataDir,
   uploadsDir,

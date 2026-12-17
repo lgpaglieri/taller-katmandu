@@ -1,8 +1,18 @@
 // Parser inteligente de Listas de Corte / Despieces para Taller Katmandú
-// Compatible con Polyboard (tablas con o sin encabezados, CSV delimitado por punto y coma), 
+// Compatible con Polyboard (tablas con o sin encabezados, CSV delimitado por punto y coma),
 // Lepton, OptiCut, Promob, Excel (.xlsx/.xls), CSV y texto copiado de tablas o PDFs
 
-import * as XLSX from 'xlsx';
+export async function parseExcelBufferToTsv(fileBuffer) {
+  const XLSX = await import('xlsx');
+  const workbook = XLSX.read(fileBuffer, { type: 'array' });
+  const firstSheetName = workbook.SheetNames[0];
+  const worksheet = workbook.Sheets[firstSheetName];
+  const sheetData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+  return sheetData
+    .filter(row => Array.isArray(row) && row.some(cell => cell !== null && cell !== undefined && cell !== ''))
+    .map(row => row.map(cell => (cell !== null && cell !== undefined ? String(cell).trim() : '')).join('\t'))
+    .join('\n');
+}
 
 export function cleanText(str) {
   if (!str) return '';
@@ -35,26 +45,16 @@ export function parseEdgebanding(val) {
   return v;
 }
 
-export function parseCutlist({
+export async function parseCutlist({
   rawText = '',
   fileBuffer = null,
-  fileName = '',
   defaultMaterial = 'Melamina 18mm',
   defaultThickness = 18
 }) {
-  // Si viene un archivo binario de Excel (.xlsx / .xls)
+  // Si viene un archivo binario de Excel (.xlsx / .xls), cargar xlsx dinámicamente
   if (fileBuffer) {
     try {
-      const workbook = XLSX.read(fileBuffer, { type: 'array' });
-      const firstSheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[firstSheetName];
-      // Convertir a matriz de celdas
-      const sheetData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
-      const tsvText = sheetData
-        .filter(row => Array.isArray(row) && row.some(cell => cell !== null && cell !== undefined && cell !== ''))
-        .map(row => row.map(cell => (cell !== null && cell !== undefined ? String(cell).trim() : '')).join('\t'))
-        .join('\n');
-
+      const tsvText = await parseExcelBufferToTsv(fileBuffer);
       return parseCutlistFromText(tsvText, defaultMaterial, defaultThickness);
     } catch (err) {
       return {

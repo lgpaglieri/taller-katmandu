@@ -9,6 +9,7 @@ const {
   runQuery,
   getQuery,
   allQuery,
+  withTransaction,
   initDatabase,
   dataDir,
   uploadsDir,
@@ -17,6 +18,16 @@ const {
   receiptsDir,
   backupsDir
 } = require('./db');
+
+function safeJsonParse(raw, fallback) {
+  if (!raw) return fallback;
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -444,15 +455,25 @@ app.get('/api/db/info', async (req, res) => {
   }
 });
 
-// Descarga directa del archivo SQLite (.db)
-app.get('/api/db/download-sqlite', (req, res) => {
+// Descarga directa y segura del archivo SQLite (.db) usando VACUUM INTO (100% compatible con WAL)
+app.get('/api/db/download-sqlite', async (req, res) => {
+  const dbFilePath = path.join(dataDir, 'taller_katmandu.db');
+  if (!fs.existsSync(dbFilePath)) {
+    return res.status(404).json({ error: 'Archivo de base de datos no encontrado' });
+  }
+  const todayAr = getLocalTimeParts(new Date(), BACKUP_TIMEZONE).dateKey;
+  const tempSnapshot = path.join(backupsDir, `_snapshot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.db`);
   try {
-    const dbFilePath = path.join(dataDir, 'taller_katmandu.db');
-    if (!fs.existsSync(dbFilePath)) {
-      return res.status(404).json({ error: 'Archivo de base de datos no encontrado' });
-    }
-    res.download(dbFilePath, `taller_katmandu_${new Date().toISOString().slice(0, 10)}.db`);
+    await runQuery('VACUUM INTO ?', [tempSnapshot]);
+    res.download(tempSnapshot, `taller_katmandu_${todayAr}.db`, () => {
+      try {
+        if (fs.existsSync(tempSnapshot)) fs.unlinkSync(tempSnapshot);
+      } catch {}
+    });
   } catch (err) {
+    try {
+      if (fs.existsSync(tempSnapshot)) fs.unlinkSync(tempSnapshot);
+    } catch {}
     res.status(500).json({ error: err.message });
   }
 });
@@ -542,10 +563,9 @@ async function buildBackupPayload(trigger = 'manual') {
 
 async function restoreBackupData(data) {
   await runQuery("PRAGMA foreign_keys = OFF");
-  await runQuery("BEGIN TRANSACTION");
-
   try {
-    if (Array.isArray(data.settings)) {
+    await withTransaction(async () => {
+      if (Array.isArray(data.settings)) {
       await runQuery("DELETE FROM settings");
       for (const s of data.settings) {
         await runQuery(
@@ -643,21 +663,17 @@ async function restoreBackupData(data) {
       }
     }
 
-    if (Array.isArray(data.marketing_spends)) {
-      await runQuery("DELETE FROM marketing_spends");
-      for (const ms of data.marketing_spends) {
-        await runQuery(
-          `INSERT INTO marketing_spends (id, month, channel, amount, notes, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [ms.id, ms.month, ms.channel, ms.amount ?? 0, ms.notes ?? '', ms.created_at ?? null, ms.updated_at ?? null]
-        );
+      if (Array.isArray(data.marketing_spends)) {
+        await runQuery("DELETE FROM marketing_spends");
+        for (const ms of data.marketing_spends) {
+          await runQuery(
+            `INSERT INTO marketing_spends (id, month, channel, amount, notes, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [ms.id, ms.month, ms.channel, ms.amount ?? 0, ms.notes ?? '', ms.created_at ?? null, ms.updated_at ?? null]
+          );
+        }
       }
-    }
-
-    await runQuery("COMMIT");
-  } catch (txErr) {
-    await runQuery("ROLLBACK");
-    throw txErr;
+    });
   } finally {
     await runQuery("PRAGMA foreign_keys = ON");
   }
@@ -713,32 +729,34 @@ async function saveBackupSnapshot(trigger = 'manual') {
 }
 
 let backupSchedulerRunning = false;
+let dailyBackupTimer = null;
 function startDailyBackupScheduler() {
-  const checkAndRunMidnightBackup = async () => {
+  const checkAndRunDailyBackup = async () => {
     if (backupSchedulerRunning) return;
     const parts = getLocalTimeParts(new Date(), BACKUP_TIMEZONE);
-    // Ventana segura de 00:00 a 00:09 hora local (idempotente: 1 backup automático por día)
-    if (parts.hour === 0 && parts.minute < 10) {
-      const todayFilename = `backup_${parts.dateKey}_00-00_auto.json`;
-      const todayPath = path.join(backupsDir, todayFilename);
-      if (!fs.existsSync(todayPath)) {
-        backupSchedulerRunning = true;
-        try {
-          const saved = await saveBackupSnapshot('auto');
-          console.log(`[Backup Automático 00:00] Generado ${saved.filename} (${saved.sizeBytes} bytes)`);
-        } catch (err) {
-          console.error('[Backup Automático 00:00] Error:', err.message);
-        } finally {
-          backupSchedulerRunning = false;
-        }
+    // Garantiza 1 backup automático diario aunque haya habido un reinicio/deploy justo a las 00:00
+    const todayPrefix = `backup_${parts.dateKey}_`;
+    const hasTodayAutoBackup = fs.existsSync(backupsDir) && fs.readdirSync(backupsDir).some(
+      f => f.startsWith(todayPrefix) && f.endsWith('_auto.json')
+    );
+
+    if (!hasTodayAutoBackup) {
+      backupSchedulerRunning = true;
+      try {
+        const saved = await saveBackupSnapshot('auto');
+        console.log(`[Backup Automático Diario] Generado ${saved.filename} (${saved.sizeBytes} bytes)`);
+      } catch (err) {
+        console.error('[Backup Automático Diario] Error:', err.message);
+      } finally {
+        backupSchedulerRunning = false;
       }
     }
   };
 
-  // Chequear al iniciar (por si reinició justo a las 00:00) y luego cada 30 segundos
-  checkAndRunMidnightBackup();
-  setInterval(checkAndRunMidnightBackup, 30 * 1000);
-  console.log(`  Backup automático diario activo: 00:00 hs (${BACKUP_TIMEZONE}) · Retención: ${BACKUP_RETENTION_DAYS} días`);
+  checkAndRunDailyBackup();
+  if (dailyBackupTimer) clearInterval(dailyBackupTimer);
+  dailyBackupTimer = setInterval(checkAndRunDailyBackup, 60 * 1000);
+  console.log(`  Backup automático diario activo (00:00 hs + recuperación automática, ${BACKUP_TIMEZONE}) · Retención: ${BACKUP_RETENTION_DAYS} días`);
 }
 
 function listSavedBackups() {
@@ -882,41 +900,52 @@ app.post('/api/db/clear', async (req, res) => {
     if (confirm !== 'VACIAR_BASE_DE_DATOS') {
       return res.status(400).json({ error: 'Confirmación inválida para vaciar la base de datos.' });
     }
-    if (AUTH_ENABLED && !timingSafeEqualStr(String(password || ''), AUTH_PASSWORD)) {
-      return res.status(403).json({ error: 'Contraseña incorrecta para confirmar el vaciado.' });
+    if (AUTH_ENABLED) {
+      const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+      const throttleKey = `db-clear:${clientIp}`;
+      const now = Date.now();
+      pruneExpiredLoginAttempts(now);
+      const entry = loginAttempts.get(throttleKey);
+      if (entry && entry.resetAt > now && entry.count >= MAX_LOGIN_ATTEMPTS) {
+        const waitMin = Math.max(1, Math.ceil((entry.resetAt - now) / 60000));
+        return res.status(429).json({
+          error: `Demasiados intentos fallidos. Esperá ${waitMin} minuto(s) antes de volver a intentar.`
+        });
+      }
+      if (!timingSafeEqualStr(String(password || ''), AUTH_PASSWORD)) {
+        const nextCount = entry && entry.resetAt > now ? entry.count + 1 : 1;
+        loginAttempts.set(throttleKey, { count: nextCount, resetAt: now + LOGIN_LOCK_MS });
+        return res.status(403).json({ error: 'Contraseña incorrecta para confirmar el vaciado.' });
+      }
+      loginAttempts.delete(throttleKey);
     }
 
     await runQuery("PRAGMA foreign_keys = OFF");
-    await runQuery("BEGIN TRANSACTION");
-
     try {
-      const operationalTables = [
-        'transactions',
-        'purchases',
-        'orders',
-        'quotes',
-        'clients',
-        'products',
-        'materials',
-        'overhead_items',
-        'marketing_spends'
-      ];
-      for (const table of operationalTables) {
-        await runQuery(`DELETE FROM ${table}`);
-      }
-      try {
-        await runQuery("DELETE FROM sqlite_sequence");
-      } catch {}
+      await withTransaction(async () => {
+        const operationalTables = [
+          'transactions',
+          'purchases',
+          'orders',
+          'quotes',
+          'clients',
+          'products',
+          'materials',
+          'overhead_items',
+          'marketing_spends'
+        ];
+        for (const table of operationalTables) {
+          await runQuery(`DELETE FROM ${table}`);
+        }
+        try {
+          await runQuery("DELETE FROM sqlite_sequence");
+        } catch {}
 
-      // Mantener ajustes mínimos limpios y marcar skip_demo_seed=true para que no se re-cargue demo al reiniciar
-      await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('skip_demo_seed', 'true')");
-      await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('fixed_monthly_costs', '0')");
-      await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('hourly_overhead_rate', '0')");
-
-      await runQuery("COMMIT");
-    } catch (txErr) {
-      await runQuery("ROLLBACK");
-      throw txErr;
+        // Mantener ajustes mínimos limpios y marcar skip_demo_seed=true para que no se re-cargue demo al reiniciar
+        await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('skip_demo_seed', 'true')");
+        await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('fixed_monthly_costs', '0')");
+        await runQuery("INSERT OR REPLACE INTO settings (key, value) VALUES ('hourly_overhead_rate', '0')");
+      });
     } finally {
       await runQuery("PRAGMA foreign_keys = ON");
     }
@@ -1006,11 +1035,11 @@ app.get('/api/products', async (req, res) => {
     const products = await allQuery("SELECT * FROM products ORDER BY id DESC");
     const parsed = products.map(p => ({
       ...p,
-      images: p.images ? JSON.parse(p.images) : [],
-      blueprints: p.blueprints ? JSON.parse(p.blueprints) : [],
-      cutlist: p.cutlist ? JSON.parse(p.cutlist) : [],
-      fittings: p.fittings ? JSON.parse(p.fittings) : [],
-      cut_layout: p.cut_layout ? JSON.parse(p.cut_layout) : null
+      images: safeJsonParse(p.images, []),
+      blueprints: safeJsonParse(p.blueprints, []),
+      cutlist: safeJsonParse(p.cutlist, []),
+      fittings: safeJsonParse(p.fittings, []),
+      cut_layout: safeJsonParse(p.cut_layout, null)
     }));
     res.json(parsed);
   } catch (err) {
@@ -1024,11 +1053,11 @@ app.get('/api/products/:id', async (req, res) => {
     if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
     res.json({
       ...p,
-      images: p.images ? JSON.parse(p.images) : [],
-      blueprints: p.blueprints ? JSON.parse(p.blueprints) : [],
-      cutlist: p.cutlist ? JSON.parse(p.cutlist) : [],
-      fittings: p.fittings ? JSON.parse(p.fittings) : [],
-      cut_layout: p.cut_layout ? JSON.parse(p.cut_layout) : null
+      images: safeJsonParse(p.images, []),
+      blueprints: safeJsonParse(p.blueprints, []),
+      cutlist: safeJsonParse(p.cutlist, []),
+      fittings: safeJsonParse(p.fittings, []),
+      cut_layout: safeJsonParse(p.cut_layout, null)
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1618,10 +1647,10 @@ app.get('/api/orders', async (req, res) => {
     const orders = await allQuery("SELECT * FROM orders ORDER BY id DESC");
     const parsed = orders.map(o => ({
       ...o,
-      items: o.items ? JSON.parse(o.items) : [],
-      cutlist: o.cutlist ? JSON.parse(o.cutlist) : [],
-      blueprints: o.blueprints ? JSON.parse(o.blueprints) : [],
-      cut_layout: o.cut_layout ? JSON.parse(o.cut_layout) : null
+      items: safeJsonParse(o.items, []),
+      cutlist: safeJsonParse(o.cutlist, []),
+      blueprints: safeJsonParse(o.blueprints, []),
+      cut_layout: safeJsonParse(o.cut_layout, null)
     }));
     res.json(parsed);
   } catch (err) {
@@ -1635,10 +1664,10 @@ app.get('/api/orders/:id', async (req, res) => {
     if (!o) return res.status(404).json({ error: 'Pedido no encontrado' });
     res.json({
       ...o,
-      items: o.items ? JSON.parse(o.items) : [],
-      cutlist: o.cutlist ? JSON.parse(o.cutlist) : [],
-      blueprints: o.blueprints ? JSON.parse(o.blueprints) : [],
-      cut_layout: o.cut_layout ? JSON.parse(o.cut_layout) : null
+      items: safeJsonParse(o.items, []),
+      cutlist: safeJsonParse(o.cutlist, []),
+      blueprints: safeJsonParse(o.blueprints, []),
+      cut_layout: safeJsonParse(o.cut_layout, null)
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -3976,7 +4005,7 @@ app.get('/api/quotes', async (req, res) => {
     const quotes = await allQuery("SELECT * FROM quotes ORDER BY id DESC");
     const parsed = quotes.map(q => ({
       ...q,
-      details: q.details ? JSON.parse(q.details) : {}
+      details: safeJsonParse(q.details, {})
     }));
     res.json(parsed);
   } catch (err) {
@@ -4299,15 +4328,13 @@ app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
       contact_channel: quote.contact_channel
     });
 
-    await runQuery("BEGIN TRANSACTION");
-    let orderResult;
-    try {
+    const orderResult = await withTransaction(async () => {
       await runQuery(
         "UPDATE quotes SET status = 'aprobado', approved_at = datetime('now'), client_id = COALESCE(client_id, ?) WHERE id = ?",
         [resolvedClientId, id]
       );
 
-      orderResult = await runQuery(
+      const inserted = await runQuery(
         `INSERT INTO orders (order_number, client_name, client_phone, client_address, title, status, priority, total_price, deposit_paid, balance_pending, estimated_cost, order_date, delivery_date_promised, notes, installation_required, items, cutlist, blueprints, contact_channel, source_quote_id, client_id, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'confirmado', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
         [
@@ -4338,15 +4365,12 @@ app.post('/api/quotes/:id/convert-to-order', async (req, res) => {
         await runQuery(
           `INSERT INTO transactions (type, category, amount, date, payment_method, description, order_id, created_at)
            VALUES ('ingreso', 'seña_pedido', ?, ?, ?, ?, ?, datetime('now'))`,
-          [depositPaid, todayAr, depositMethod, `Seña inicial por Pedido ${orderNumber} (${quote.client_name})`, orderResult.lastID]
+          [depositPaid, todayAr, depositMethod, `Seña inicial por Pedido ${orderNumber} (${quote.client_name})`, inserted.lastID]
         );
       }
 
-      await runQuery("COMMIT");
-    } catch (txErr) {
-      await runQuery("ROLLBACK");
-      throw txErr;
-    }
+      return inserted;
+    });
 
     const newOrder = await getQuery("SELECT * FROM orders WHERE id = ?", [orderResult.lastID]);
     res.json({
@@ -4413,8 +4437,28 @@ async function startServer() {
       console.error('Error en el servidor:', err);
     }
   });
+
+  // Cierre ordenado ante SIGTERM / SIGINT (Railway redeploys)
+  let shuttingDown = false;
+  const gracefulShutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[Shutdown] Señal ${signal} recibida. Cerrando servidor y SQLite...`);
+    if (dailyBackupTimer) clearInterval(dailyBackupTimer);
+    if (bnaUsdSyncTimer) clearInterval(bnaUsdSyncTimer);
+    server.close(() => {
+      db.close((closeErr) => {
+        if (closeErr) console.error('[Shutdown] Error cerrando SQLite:', closeErr.message);
+        process.exit(0);
+      });
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
 startServer().catch(err => {
-  console.error('Error al iniciar el servidor:', err);
+  console.error('Error fatal al iniciar el servidor:', err);
+  process.exit(1);
 });

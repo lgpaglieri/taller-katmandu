@@ -1,26 +1,37 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
 import Dashboard from './components/Dashboard';
-import OrdersPipeline from './components/OrdersPipeline';
-import Catalog from './components/Catalog';
-import CostEstimator from './components/CostEstimator';
-import CashFlow from './components/CashFlow';
-import FinancialPosition from './components/FinancialPosition';
-import BusinessIndicators from './components/BusinessIndicators';
-import ClientsMaster from './components/ClientsMaster';
-import MaterialsSettings from './components/MaterialsSettings';
-import PurchasesPlanner from './components/PurchasesPlanner';
-import OverheadCalculator from './components/OverheadCalculator';
-import CutOptimizerModal from './components/CutOptimizerModal';
-import OrderFormModal from './components/OrderFormModal';
-import TransactionModal from './components/TransactionModal';
-import PrintQuoteModal from './components/PrintQuoteModal';
-import PrintCutlistModal from './components/PrintCutlistModal';
-import PrintOrderDossierModal from './components/PrintOrderDossierModal';
-import PrintDeliveryReceiptModal from './components/PrintDeliveryReceiptModal';
 import LoginScreen from './components/LoginScreen';
 import { api } from './services/api';
 import { Hammer, Loader2, AlertCircle } from 'lucide-react';
+
+// Code-splitting por vista y modal para carga inicial más liviana
+const OrdersPipeline = lazy(() => import('./components/OrdersPipeline'));
+const Catalog = lazy(() => import('./components/Catalog'));
+const CostEstimator = lazy(() => import('./components/CostEstimator'));
+const CashFlow = lazy(() => import('./components/CashFlow'));
+const FinancialPosition = lazy(() => import('./components/FinancialPosition'));
+const BusinessIndicators = lazy(() => import('./components/BusinessIndicators'));
+const ClientsMaster = lazy(() => import('./components/ClientsMaster'));
+const MaterialsSettings = lazy(() => import('./components/MaterialsSettings'));
+const PurchasesPlanner = lazy(() => import('./components/PurchasesPlanner'));
+const OverheadCalculator = lazy(() => import('./components/OverheadCalculator'));
+const CutOptimizerModal = lazy(() => import('./components/CutOptimizerModal'));
+const OrderFormModal = lazy(() => import('./components/OrderFormModal'));
+const TransactionModal = lazy(() => import('./components/TransactionModal'));
+const PrintQuoteModal = lazy(() => import('./components/PrintQuoteModal'));
+const PrintCutlistModal = lazy(() => import('./components/PrintCutlistModal'));
+const PrintOrderDossierModal = lazy(() => import('./components/PrintOrderDossierModal'));
+const PrintDeliveryReceiptModal = lazy(() => import('./components/PrintDeliveryReceiptModal'));
+
+function ViewFallback() {
+  return (
+    <div className="flex items-center justify-center py-20 text-slate-500 dark:text-slate-400">
+      <Loader2 className="w-6 h-6 animate-spin text-[#9e5325] mr-2.5" />
+      <span className="text-sm font-medium">Cargando sección...</span>
+    </div>
+  );
+}
 
 const VALID_TABS = new Set([
   'dashboard', 'indicators', 'orders', 'clients', 'purchases',
@@ -287,6 +298,7 @@ export default function App() {
           />
         )}
 
+        <Suspense fallback={<ViewFallback />}>
         {/* Tab: Indicadores del Negocio */}
         {activeTab === 'indicators' && (
           <BusinessIndicators
@@ -392,6 +404,7 @@ export default function App() {
             onRefresh={loadAllData}
           />
         )}
+        </Suspense>
 
       </main>
 
@@ -410,6 +423,8 @@ export default function App() {
       </footer>
       </div>
 
+      {/* Modales Globales (cargados bajo demanda) */}
+      <Suspense fallback={null}>
       {/* Modal Crear / Editar Pedido */}
       {isOrderModalOpen && (
         <OrderFormModal
@@ -507,6 +522,7 @@ export default function App() {
           onClose={() => setPrintingDeliveryReceipt(null)}
         />
       )}
+      </Suspense>
 
     </div>
   );

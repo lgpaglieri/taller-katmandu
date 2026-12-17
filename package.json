@@ -70,7 +70,6 @@
     "node": ">=20.19.0"
   },
   "dependencies": {
-    "body-parser": "^2.3.0",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "multer": "^2.4.0",
