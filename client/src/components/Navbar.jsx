@@ -22,7 +22,8 @@ import {
   LogOut,
   User,
   Users,
-  BarChart3
+  BarChart3,
+  Box
 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 
@@ -44,6 +45,7 @@ export default function Navbar({ activeTab, setActiveTab, summary, settings, dar
     { id: 'clients', label: 'Maestro de Clientes', shortLabel: 'Clientes', icon: Users, desc: 'Agenda, alertas y estadísticas' },
     { id: 'purchases', label: 'Programar Compras', shortLabel: 'Compras', icon: ShoppingCart, desc: 'Placas, herrajes e insumos' },
     { id: 'catalog', label: 'Catálogo & Planos', shortLabel: 'Catálogo', icon: Layers, desc: 'Muebles, planos y despieces' },
+    { id: 'inventor', label: 'Inventor 3D & Mecanizados', shortLabel: 'Inventor 3D', icon: Box, desc: 'Importar STEP, herrajes y planos CNC' },
     { id: 'estimator', label: 'Costos & Cotizador', shortLabel: 'Cotizador', icon: Calculator, desc: 'Presupuestos y margen de ganancia' },
     { id: 'overhead', label: 'Costos Indirectos & Carga Fabril', shortLabel: 'Carga Fabril', icon: Factory, desc: 'Alquiler, amortizaciones y tasa/hora' },
     { id: 'cashflow', label: 'Movimientos de Caja', shortLabel: 'Caja', icon: WalletCards, desc: 'Cobros y gastos diarios' },

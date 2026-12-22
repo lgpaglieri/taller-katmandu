@@ -3,6 +3,9 @@
     "browser": true,
     "es2024": true
   },
+  "ignorePatterns": [
+    "public/occt/**"
+  ],
   "rules": {
     "no-undef": "error"
   }

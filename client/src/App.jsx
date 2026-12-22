@@ -8,6 +8,7 @@ import { Hammer, Loader2, AlertCircle } from 'lucide-react';
 // Code-splitting por vista y modal para carga inicial más liviana
 const OrdersPipeline = lazy(() => import('./components/OrdersPipeline'));
 const Catalog = lazy(() => import('./components/Catalog'));
+const InventorMachiningStudio = lazy(() => import('./components/InventorMachiningStudio'));
 const CostEstimator = lazy(() => import('./components/CostEstimator'));
 const CashFlow = lazy(() => import('./components/CashFlow'));
 const FinancialPosition = lazy(() => import('./components/FinancialPosition'));
@@ -35,7 +36,7 @@ function ViewFallback() {
 
 const VALID_TABS = new Set([
   'dashboard', 'indicators', 'orders', 'clients', 'purchases',
-  'catalog', 'estimator', 'overhead', 'cashflow', 'financial', 'materials'
+  'catalog', 'inventor', 'estimator', 'overhead', 'cashflow', 'financial', 'materials'
 ]);
 
 export default function App() {
@@ -353,6 +354,17 @@ export default function App() {
             }}
             settings={settings}
             onOptimizeCutlist={(title, cutlist, meta) => setOptimizingCutlist({ title, cutlist, ...(meta || {}) })}
+          />
+        )}
+
+        {/* Tab: Inventor 3D, Herrajes & Planos de Mecanizado */}
+        {activeTab === 'inventor' && (
+          <InventorMachiningStudio
+            materials={materials}
+            settings={settings}
+            darkMode={darkMode}
+            onRefresh={loadAllData}
+            onOptimizeCutlist={(title, cutlist, meta) => setOptimizingCutlist({ title, cutlist, ...meta })}
           />
         )}
 
