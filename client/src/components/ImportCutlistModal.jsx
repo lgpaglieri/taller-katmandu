@@ -226,11 +226,20 @@ export default function ImportCutlistModal({
         const finalMat = applySingleMaterial
           ? (selectedMaterial || 'Melamina 18mm')
           : (mapped || selectedMaterial || 'Melamina 18mm');
+        const matNorm = String(finalMat || '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        const isMelamina = /melamina|mdf|aglomerado|fibrofacil|placa|terciado|multilaminado/.test(matNorm);
+        const looksSolidWood = !isMelamina && /maciz|petirib|guayubira|viraro|lapacho|alistonad|liston|madera/.test(matNorm);
+        const looksOtherNonSheet = !isMelamina && !looksSolidWood && /vidrio|espejo|marmol|granito|hierro|acero|aluminio|cano/.test(matNorm);
 
         return {
           ...p,
           material: finalMat,
-          thickness: Number(selectedThickness) || p.thickness || 18
+          thickness: Number(selectedThickness) || p.thickness || 18,
+          material_type: looksSolidWood ? 'madera_maciza' : looksOtherNonSheet ? 'no_placa' : 'placa',
+          exclude_from_cutplan: looksSolidWood || looksOtherNonSheet
         };
       });
 

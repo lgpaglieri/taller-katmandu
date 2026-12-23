@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, formatDate, ORDER_STATUSES, REJECTION_REASONS, PAYMENT_METHODS, getDeliveryUrgency, getContactChannelLabel } from '../utils/formatters';
 import { api } from '../services/api';
+import { isPieceExcludedFromCutPlan, getPieceExclusionLabel } from '../utils/cutOptimizer';
 import WhatsAppModal from './WhatsAppModal';
 
 export default function OrdersPipeline({ 
@@ -1124,23 +1125,41 @@ export default function OrdersPipeline({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {selectedOrder.cutlist.map((item, idx) => (
-                          <tr key={idx} className="hover:bg-slate-50">
-                            <td className="py-2 px-3 font-bold text-slate-800">{item.piece_name}</td>
-                            <td className="py-2 px-3 text-center font-bold text-amber-700">{item.qty}</td>
-                            <td className="py-2 px-3 text-right font-mono">{item.length}</td>
-                            <td className="py-2 px-3 text-right font-mono">{item.width}</td>
-                            <td className="py-2 px-3 text-right font-mono">{item.thickness} mm</td>
-                            <td className="py-2 px-3 text-slate-600">{item.material || '-'}</td>
-                            <td className="py-2 px-3 text-slate-500 text-[11px]">
-                              {item.edge_L1 && item.edge_L1 !== 'No' ? `L1: ${item.edge_L1} ` : ''}
-                              {item.edge_L2 && item.edge_L2 !== 'No' ? `L2: ${item.edge_L2} ` : ''}
-                              {item.edge_W1 && item.edge_W1 !== 'No' ? `A1: ${item.edge_W1} ` : ''}
-                              {item.edge_W2 && item.edge_W2 !== 'No' ? `A2: ${item.edge_W2}` : ''}
-                              {(!item.edge_L1 && !item.edge_L2 && !item.edge_W1 && !item.edge_W2) && 'Sin cantos'}
-                            </td>
-                          </tr>
-                        ))}
+                        {selectedOrder.cutlist.map((item, idx) => {
+                          const excluded = isPieceExcludedFromCutPlan(item);
+                          return (
+                            <tr key={idx} className={excluded ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-slate-50'}>
+                              <td className="py-2 px-3 font-bold text-slate-800">{item.piece_name}</td>
+                              <td className="py-2 px-3 text-center font-bold text-amber-700">{item.qty}</td>
+                              <td className="py-2 px-3 text-right font-mono">{item.length}</td>
+                              <td className="py-2 px-3 text-right font-mono">{item.width}</td>
+                              <td className="py-2 px-3 text-right font-mono">{item.thickness} mm</td>
+                              <td className="py-2 px-3 text-slate-600">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span>{item.material || '-'}</span>
+                                  {excluded && (
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                      {getPieceExclusionLabel(item)} · Sin corte 2D
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-2 px-3 text-slate-500 text-[11px]">
+                                {excluded ? (
+                                  <span className="text-slate-400 italic">No aplica</span>
+                                ) : (
+                                  <>
+                                    {item.edge_L1 && item.edge_L1 !== 'No' ? `L1: ${item.edge_L1} ` : ''}
+                                    {item.edge_L2 && item.edge_L2 !== 'No' ? `L2: ${item.edge_L2} ` : ''}
+                                    {item.edge_W1 && item.edge_W1 !== 'No' ? `A1: ${item.edge_W1} ` : ''}
+                                    {item.edge_W2 && item.edge_W2 !== 'No' ? `A2: ${item.edge_W2}` : ''}
+                                    {(!item.edge_L1 && !item.edge_L2 && !item.edge_W1 && !item.edge_W2) && 'Sin cantos'}
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

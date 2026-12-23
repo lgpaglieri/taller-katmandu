@@ -268,7 +268,7 @@ export default function InventorTutorialTab({ onLoadDemo }) {
                 <Printer className="w-3.5 h-3.5" /> Legajo Imprimible PDF
               </div>
               <p className="text-slate-700 dark:text-slate-300 text-[11px]">
-                Genera hojas A4 con la lista de herrajes + plano acotado 2D y tabla de coordenadas <b>(X, Y, Ø, Prof)</b> para taladro de banco o plantilla.
+                Genera hojas A4 con la lista de herrajes + plano acotado 2D y tabla de cotas desde bordes <b>(Largo, Ancho, Ø, Prof)</b> para taladro de banco o plantilla.
               </p>
             </div>
             <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/50 space-y-1">
@@ -429,7 +429,7 @@ export default function InventorTutorialTab({ onLoadDemo }) {
               ¿Cómo sé qué es Cara A y Cara B en los planos 2D?
             </div>
             <p className="text-slate-600 dark:text-slate-300">
-              El punto rojo <b>(0,0)</b> marca la esquina inferior izquierda de la placa. Para puertas, las cazoletas Ø35 siempre van en la <b>Cara B</b> (cara interior trasera). En cada tabla de coordenadas tenés la distancia exacta X e Y en milímetros desde ese origen.
+              Cada plano muestra los cantos <b>L1/L2</b> (largo) y <b>A1/A2</b> (ancho) con líneas de cota técnicas en milímetros (en cadena o acumuladas desde borde). Para puertas, las cazoletas Ø35 siempre van en la <b>Cara B</b> (cara interior trasera).
             </p>
           </div>
         </div>

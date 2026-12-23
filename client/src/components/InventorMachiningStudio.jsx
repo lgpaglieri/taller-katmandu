@@ -21,13 +21,19 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import InventorViewer3D from './InventorViewer3D';
-import MachiningBlueprintSvg from './MachiningBlueprintSvg';
+import MachiningBlueprintSvg, {
+  HOLE_STYLE,
+  getPieceActiveFaces,
+  formatHoleCotas,
+  formatGrooveCotas,
+} from './MachiningBlueprintSvg';
 import PrintMachiningPlansModal from './PrintMachiningPlansModal';
 import InventorTutorialTab from './InventorTutorialTab';
 import {
   PIECE_ROLES,
   getRoleInfo,
   importStepOrIgesFile,
+  importGlbOrGltfFile,
   importInventorJsonFile,
   createDemoAssembly,
   normalizeAndOrientPieces,
@@ -89,8 +95,9 @@ export default function InventorMachiningStudio({
   const [inspectorTab, setInspectorTab] = useState('pieces'); // 'pieces' | 'joints'
 
   // Planos 2D
-  const [blueprintFace, setBlueprintFace] = useState('both'); // 'cara_a' | 'cara_b' | 'both'
-  const [showCoordLabels, setShowCoordLabels] = useState(true);
+  const [blueprintFace, setBlueprintFace] = useState('active'); // 'active' | 'both' | 'cara_a' | 'cara_b'
+  const [showDimensions, setShowDimensions] = useState(true);
+  const [dimensionMode, setDimensionMode] = useState('chain'); // 'chain' | 'edge'
   const [pieceSearch, setPieceSearch] = useState('');
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
@@ -195,7 +202,7 @@ export default function InventorMachiningStudio({
     setSubTab('3d');
   };
 
-  // Manejar carga de archivo (.STEP, .STP, .IGES, .IGS, .JSON)
+  // Manejar carga de archivo (.STEP, .STP, .IGES, .IGS, .GLB, .GLTF, .JSON)
   const handleFileSelected = async (file) => {
     if (!file) return;
     const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -206,6 +213,8 @@ export default function InventorMachiningStudio({
       let loaded;
       if (ext === 'step' || ext === 'stp' || ext === 'iges' || ext === 'igs') {
         loaded = await importStepOrIgesFile(file);
+      } else if (ext === 'glb' || ext === 'gltf') {
+        loaded = await importGlbOrGltfFile(file);
       } else if (ext === 'json') {
         loaded = await importInventorJsonFile(file);
       } else if (ext === 'iam' || ext === 'ipt') {
@@ -213,7 +222,7 @@ export default function InventorMachiningStudio({
           'Los archivos nativos .iam / .ipt de Inventor son propietarios. Exportalo desde Inventor como .STEP (Archivo → Exportar → Formato CAD → STEP) o usá la regla iLogic de la pestaña Tutorial.'
         );
       } else {
-        throw new Error('Formato no soportado. Subí un archivo .STEP / .STP, .IGES / .IGS o .JSON (iLogic).');
+        throw new Error('Formato no soportado. Subí un archivo .STEP / .STP, .IGES / .IGS, .GLB / .GLTF (Fabivo / SketchUp) o .JSON (iLogic).');
       }
 
       applyLoadedAssembly(loaded);
@@ -360,11 +369,11 @@ export default function InventorMachiningStudio({
 
   return (
     <div className="space-y-5">
-      {/* Input oculto de archivos CAD */}
+      {/* Input oculto de archivos CAD / 3D */}
       <input
         ref={fileInputRef}
         type="file"
-        accept=".step,.stp,.iges,.igs,.json,.iam,.ipt"
+        accept=".step,.stp,.iges,.igs,.glb,.gltf,.json,.iam,.ipt"
         className="hidden"
         onChange={(e) => handleFileSelected(e.target.files?.[0])}
       />
@@ -388,7 +397,7 @@ export default function InventorMachiningStudio({
                 )}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Importá muebles de Autodesk Inventor (<code>.STEP</code> / <code>.IGES</code> / <code>.JSON iLogic</code>), calculá herrajes y generá planos de mecanizado y DXF.
+                Importá muebles 3D desde Autodesk Inventor, Fabivo o SketchUp (<code>.STEP</code> / <code>.GLB</code> / <code>.GLTF</code> / <code>.JSON iLogic</code>), calculá herrajes y generá planos acotados y DXF.
               </p>
             </div>
           </div>
@@ -401,7 +410,7 @@ export default function InventorMachiningStudio({
               className="px-3.5 py-2 rounded-xl bg-[#8c4416] hover:bg-[#a8561e] text-white text-xs font-black flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-60 transition-colors"
             >
               {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-              {importing ? 'Procesando 3D...' : 'Importar STEP / JSON'}
+              {importing ? 'Procesando 3D...' : 'Importar STEP / GLB / JSON'}
             </button>
 
             {pieces.length > 0 && (
@@ -527,10 +536,10 @@ export default function InventorMachiningStudio({
               </div>
               <div className="max-w-xl mx-auto space-y-2">
                 <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                  Arrastrá acá tu mueble exportado de Autodesk Inventor
+                  Arrastrá acá tu mueble 3D (Inventor, Fabivo, SketchUp)
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-                  Acepta archivos <b>.STEP / .STP</b>, <b>.IGES / .IGS</b> o <b>.JSON</b> generados con la regla iLogic. La app analiza el 3D localmente, clasifica puertas, cajones, estantes y casco, calcula los herrajes y dibuja los planos de mecanizado.
+                  Acepta archivos <b>.STEP / .STP</b>, <b>.IGES / .IGS</b>, <b>.GLB / .GLTF</b> o <b>.JSON</b> generados con la regla iLogic. La app analiza el 3D localmente, clasifica puertas, cajones, estantes y casco, calcula los herrajes y dibuja los planos acotados de mecanizado.
                 </p>
               </div>
 
@@ -541,7 +550,7 @@ export default function InventorMachiningStudio({
                   className="px-5 py-2.5 rounded-xl bg-[#8c4416] hover:bg-[#a8561e] text-white text-xs font-black flex items-center gap-2 shadow-md cursor-pointer"
                 >
                   <Upload className="w-4 h-4" />
-                  Seleccionar Archivo STEP / JSON
+                  Seleccionar Archivo STEP / GLB / JSON
                 </button>
                 <button
                   onClick={() => handleLoadDemo('bajomesada')}
@@ -1147,7 +1156,7 @@ export default function InventorMachiningStudio({
       {subTab === 'plans' && (
         pieces.length === 0 ? (
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center text-xs text-slate-500 space-y-3">
-            <p>Importá un archivo <code>.STEP</code> / <code>.JSON</code> o cargá un mueble de ejemplo para generar los planos de mecanizado.</p>
+            <p>Importá un archivo <code>.STEP</code> / <code>.GLB</code> / <code>.JSON</code> o cargá un mueble de ejemplo para generar los planos de mecanizado.</p>
             <button
               onClick={() => handleLoadDemo('bajomesada')}
               className="px-4 py-2 rounded-xl bg-[#8c4416] text-white font-bold cursor-pointer"
@@ -1217,6 +1226,7 @@ export default function InventorMachiningStudio({
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {[
+                        { id: 'active', label: 'Caras activas' },
                         { id: 'both', label: 'Cara A + B' },
                         { id: 'cara_a', label: 'Solo Cara A' },
                         { id: 'cara_b', label: 'Solo Cara B' },
@@ -1237,12 +1247,34 @@ export default function InventorMachiningStudio({
                       <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 ml-2 cursor-pointer">
                         <input
                           type="checkbox"
-                          checked={showCoordLabels}
-                          onChange={(e) => setShowCoordLabels(e.target.checked)}
+                          checked={showDimensions}
+                          onChange={(e) => setShowDimensions(e.target.checked)}
                           className="accent-[#8c4416]"
                         />
-                        Mostrar cotas (X,Y)
+                        Mostrar cotas
                       </label>
+
+                      {showDimensions && (
+                        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg ml-1">
+                          {[
+                            { id: 'chain', label: 'En cadena' },
+                            { id: 'edge', label: 'Desde borde' },
+                          ].map(m => (
+                            <button
+                              key={m.id}
+                              onClick={() => setDimensionMode(m.id)}
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                                dimensionMode === m.id
+                                  ? 'bg-[#8c4416] text-white'
+                                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                              title={m.id === 'chain' ? 'Cotas parciales entre borde y centros' : 'Cotas acumuladas desde el borde de referencia'}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -1270,35 +1302,42 @@ export default function InventorMachiningStudio({
                     </div>
                   </div>
 
-                  {/* Planos SVG */}
-                  <div className={`grid gap-4 ${blueprintFace === 'both' ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'}`}>
-                    {(blueprintFace === 'both' || blueprintFace === 'cara_a') && (
-                      <MachiningBlueprintSvg
-                        piece={selectedPiece}
-                        machining={analysis.machiningsByPiece[selectedPiece.id]}
-                        face="cara_a"
-                        showCoordLabels={showCoordLabels}
-                      />
-                    )}
-                    {(blueprintFace === 'both' || blueprintFace === 'cara_b') && (
-                      <MachiningBlueprintSvg
-                        piece={selectedPiece}
-                        machining={analysis.machiningsByPiece[selectedPiece.id]}
-                        face="cara_b"
-                        showCoordLabels={showCoordLabels}
-                      />
-                    )}
-                  </div>
+                  {/* Planos SVG (siempre a ancho completo para máxima legibilidad de cotas) */}
+                  {(() => {
+                    const m = analysis.machiningsByPiece[selectedPiece.id];
+                    const { activeFaces } = getPieceActiveFaces(m);
+                    const facesToRender =
+                      blueprintFace === 'active'
+                        ? activeFaces
+                        : blueprintFace === 'both'
+                          ? ['cara_a', 'cara_b']
+                          : [blueprintFace];
+
+                    return (
+                      <div className="grid grid-cols-1 gap-4">
+                        {facesToRender.map(faceKey => (
+                          <MachiningBlueprintSvg
+                            key={`${selectedPiece.id}-${faceKey}`}
+                            piece={selectedPiece}
+                            machining={m}
+                            face={faceKey}
+                            showDimensions={showDimensions}
+                            dimensionMode={dimensionMode}
+                          />
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
 
-                {/* Tabla exacta de coordenadas de la pieza seleccionada */}
+                {/* Tabla exacta de cotas de la pieza seleccionada */}
                 <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
-                  <div className="px-4 py-3 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                  <div className="px-4 py-3 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                     <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                      Tabla de Coordenadas de Mecanizado — {selectedPiece.code} ({selectedPiece.name})
+                      Tabla de Cotas de Mecanizado — {selectedPiece.code} ({selectedPiece.name})
                     </h3>
                     <span className="text-[11px] text-slate-500">
-                      Origen (0,0) = Esquina inferior izquierda
+                      Distancias en mm a centros desde bordes
                     </span>
                   </div>
 
@@ -1318,37 +1357,57 @@ export default function InventorMachiningStudio({
                             <tr>
                               <th className="py-2 px-3">Cara / Canto</th>
                               <th className="py-2 px-3">Operación</th>
-                              <th className="py-2 px-3 text-right">X (mm)</th>
-                              <th className="py-2 px-3 text-right">Y (mm)</th>
+                              <th className="py-2 px-3">Cota Largo</th>
+                              <th className="py-2 px-3">Cota Ancho</th>
                               <th className="py-2 px-3 text-right">Ø / Ancho</th>
                               <th className="py-2 px-3 text-right">Prof. (mm)</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
-                            {m.holes.map(h => (
-                              <tr key={h.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                                <td className="py-2 px-3 font-sans font-bold uppercase text-[11px] text-[#8c4416] dark:text-amber-400">
-                                  {h.face.replace('_', ' ')}
-                                </td>
-                                <td className="py-2 px-3 font-sans text-slate-800 dark:text-slate-100">{h.label}</td>
-                                <td className="py-2 px-3 text-right font-bold">{h.u}</td>
-                                <td className="py-2 px-3 text-right font-bold">{h.v}</td>
-                                <td className="py-2 px-3 text-right">Ø{h.diameter}</td>
-                                <td className="py-2 px-3 text-right">{h.depth}</td>
-                              </tr>
-                            ))}
-                            {m.grooves.map(g => (
-                              <tr key={g.id} className="bg-indigo-50/50 dark:bg-indigo-950/30">
-                                <td className="py-2 px-3 font-sans font-bold uppercase text-[11px] text-indigo-700 dark:text-indigo-300">
-                                  {g.face.replace('_', ' ')}
-                                </td>
-                                <td className="py-2 px-3 font-sans text-slate-800 dark:text-slate-100">{g.label}</td>
-                                <td className="py-2 px-3 text-right font-bold">{g.u1} → {g.u2}</td>
-                                <td className="py-2 px-3 text-right font-bold">{g.v1} → {g.v2}</td>
-                                <td className="py-2 px-3 text-right">{g.width} mm</td>
-                                <td className="py-2 px-3 text-right">{g.depth}</td>
-                              </tr>
-                            ))}
+                            {m.holes.map(h => {
+                              const cotas = formatHoleCotas(h, selectedPiece);
+                              const st = HOLE_STYLE[h.type] || { stroke: '#334155', fill: '#e2e8f0' };
+                              return (
+                                <tr key={h.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                  <td className="py-2 px-3 font-sans font-bold uppercase text-[11px] text-[#8c4416] dark:text-amber-400 whitespace-nowrap">
+                                    {h.face.replace('_', ' ')}
+                                  </td>
+                                  <td className="py-2 px-3 font-sans text-slate-800 dark:text-slate-100">
+                                    <span className="inline-flex items-center gap-2">
+                                      <span
+                                        className="w-2.5 h-2.5 rounded-full shrink-0 inline-block"
+                                        style={{ backgroundColor: st.fill, border: `1.5px solid ${st.stroke}` }}
+                                      />
+                                      {h.label}
+                                    </span>
+                                  </td>
+                                  <td className="py-2 px-3 font-sans text-slate-700 dark:text-slate-200 font-semibold">{cotas.cotaLargo}</td>
+                                  <td className="py-2 px-3 font-sans text-slate-700 dark:text-slate-200 font-semibold">{cotas.cotaAncho}</td>
+                                  <td className="py-2 px-3 text-right">Ø{h.diameter}</td>
+                                  <td className="py-2 px-3 text-right">{h.depth}</td>
+                                </tr>
+                              );
+                            })}
+                            {m.grooves.map(g => {
+                              const cotas = formatGrooveCotas(g, selectedPiece);
+                              return (
+                                <tr key={g.id} className="bg-indigo-50/50 dark:bg-indigo-950/30">
+                                  <td className="py-2 px-3 font-sans font-bold uppercase text-[11px] text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
+                                    {g.face.replace('_', ' ')}
+                                  </td>
+                                  <td className="py-2 px-3 font-sans text-slate-800 dark:text-slate-100">
+                                    <span className="inline-flex items-center gap-2">
+                                      <span className="w-2.5 h-2 rounded-[2px] shrink-0 inline-block bg-indigo-100 border border-indigo-600" />
+                                      {g.label}
+                                    </span>
+                                  </td>
+                                  <td className="py-2 px-3 font-sans text-slate-700 dark:text-slate-200 font-semibold">{cotas.cotaLargo}</td>
+                                  <td className="py-2 px-3 font-sans text-slate-700 dark:text-slate-200 font-semibold">{cotas.cotaAncho}</td>
+                                  <td className="py-2 px-3 text-right">{g.width} mm</td>
+                                  <td className="py-2 px-3 text-right">{g.depth}</td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -1369,6 +1428,7 @@ export default function InventorMachiningStudio({
           hardwareList={analysis.hardwareList}
           machiningsByPiece={analysis.machiningsByPiece}
           settings={settings}
+          initialDimensionMode={dimensionMode}
           onClose={() => setIsPrintModalOpen(false)}
         />
       )}

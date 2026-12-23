@@ -319,6 +319,30 @@ function optimizeSingleMaterialGroup({
   };
 }
 
+// ─── Helpers para piezas fuera de plano de corte (madera maciza / no melamina) ─
+
+export function isPieceExcludedFromCutPlan(piece) {
+  return Boolean(
+    piece?.exclude_from_cutplan ||
+    piece?.material_type === 'madera_maciza' ||
+    piece?.material_type === 'no_placa'
+  );
+}
+
+export function getPieceMaterialType(piece) {
+  if (piece?.material_type === 'madera_maciza') return 'madera_maciza';
+  if (piece?.material_type === 'no_placa') return 'no_placa';
+  if (piece?.exclude_from_cutplan) return 'madera_maciza';
+  return 'placa';
+}
+
+export function getPieceExclusionLabel(piece) {
+  const kind = getPieceMaterialType(piece);
+  if (kind === 'madera_maciza') return 'Madera maciza';
+  if (kind === 'no_placa') return 'Otro / No placa';
+  return 'Placa (Corte 2D)';
+}
+
 // ─── Función principal exportada (Multi-Material y Multi-Estrategia) ──────────
 
 export function optimizeCutlist({
@@ -334,14 +358,31 @@ export function optimizeCutlist({
   const usableHeight    = sheetHeight - trimMargin * 2;
   const singleSheetArea = (sheetWidth * sheetHeight) / 1_000_000; // m²
 
-  // 1. Desglosar piezas por cantidad y normalizar atributos
+  // 1. Separar piezas excluidas (madera maciza / no melamina) y desglosar piezas de placa por cantidad
   const basePieces = [];
+  const excludedPieces = [];
   pieces.forEach((p, idx) => {
     const qty      = parseInt(p.qty, 10) || 1;
     const l        = Math.max(Number(p.length) || 0, 10);
     const w        = Math.max(Number(p.width)  || 0, 10);
-    const hasGrain = p.grain && /veta|largo/i.test(p.grain);
     const matName  = (p.material || 'Melamina 18mm').trim();
+
+    if (isPieceExcludedFromCutPlan(p)) {
+      excludedPieces.push({
+        originalIndex:  idx,
+        name:           p.piece_name || `Pieza ${idx + 1}`,
+        qty,
+        length:         l,
+        width:          w,
+        thickness:      Number(p.thickness) || 18,
+        material:       matName,
+        material_type:  getPieceMaterialType(p),
+        exclusionLabel: getPieceExclusionLabel(p)
+      });
+      return;
+    }
+
+    const hasGrain = p.grain && /veta|largo/i.test(p.grain);
 
     let canRotate;
     if (rotationOverrides && rotationOverrides[idx] !== undefined) {
@@ -363,6 +404,10 @@ export function optimizeCutlist({
         area:          l * w,
         material:      matName,
         grain:         p.grain || 'Sin veta',
+        edge_L1:       p.edge_L1,
+        edge_L2:       p.edge_L2,
+        edge_W1:       p.edge_W1,
+        edge_W2:       p.edge_W2,
         hasGrain,
         canRotate
       });
@@ -387,6 +432,8 @@ export function optimizeCutlist({
       strategiesSummary: [],
       materialGroups: [],
       availableMaterials: [],
+      excludedPieces,
+      excludedUnitsCount: excludedPieces.reduce((sum, p) => sum + (p.qty || 1), 0),
       settings: { sheetWidth, sheetHeight, kerf, trimMargin }
     };
   }
@@ -466,6 +513,8 @@ export function optimizeCutlist({
     grainLockedCount,
     materialGroups,
     availableMaterials,
+    excludedPieces,
+    excludedUnitsCount: excludedPieces.reduce((sum, p) => sum + (p.qty || 1), 0),
     // Compatibilidad con resumen de estrategias
     strategiesCompared: materialGroups.reduce((s, g) => s + g.strategiesCompared, 0),
     bestStrategy:       materialGroups[0]?.bestStrategy || null,

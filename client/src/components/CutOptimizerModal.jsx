@@ -19,7 +19,11 @@ import {
   RotateCcw,
   Save
 } from 'lucide-react';
-import { optimizeCutlist } from '../utils/cutOptimizer';
+import {
+  optimizeCutlist,
+  isPieceExcludedFromCutPlan,
+  getPieceExclusionLabel
+} from '../utils/cutOptimizer';
 import { escapeHtml } from '../utils/formatters';
 
 const PIECE_COLORS = [
@@ -586,7 +590,7 @@ export default function CutOptimizerModal({
   const hasCustomOverrides = Object.keys(rotationOverrides).length > 0;
 
   const handlePrintA4 = (printAll = false) => {
-    const sheetsToPrint = printAll ? visibleSheets : [currentSheet];
+    const sheetsToPrint = (printAll ? visibleSheets : [currentSheet]).filter(Boolean);
     if (!sheetsToPrint || sheetsToPrint.length === 0) return;
 
     const existingFrame = document.getElementById('print-cutting-map-iframe');
@@ -853,8 +857,13 @@ export default function CutOptimizerModal({
                     Optimizador 2D
                   </span>
                   <span className="text-[10px] sm:text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full border border-slate-700 whitespace-nowrap">
-                    {cutlist.length} piezas
+                    {cutlist.length - (result.excludedPieces?.length || 0)} en placas
                   </span>
+                  {(result.excludedPieces?.length || 0) > 0 && (
+                    <span className="text-[10px] sm:text-[11px] bg-amber-900/60 text-amber-200 px-2 py-0.5 rounded-full border border-amber-700/60 whitespace-nowrap">
+                      {result.excludedPieces.length} fuera de corte
+                    </span>
+                  )}
                 </div>
                 <h2 className="text-sm sm:text-lg font-extrabold text-white leading-tight truncate">
                   {furnitureTitle || 'Corte de Mueble'}
@@ -872,14 +881,16 @@ export default function CutOptimizerModal({
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Botón Imprimir Placa Actual */}
-            <button
-              onClick={() => handlePrintA4(false)}
-              className="bg-[#bcbcba] hover:bg-[#d6d6d4] text-[#26211a] font-black text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md hover:shadow-lg transition-all active:scale-95 border-2 border-[#6d4023]"
-              title="Imprimir plano de la placa actual en hoja A4 horizontal"
-            >
-              <Printer className="w-4 h-4 text-[#26211a] shrink-0" />
-              <span>Imprimir Placa {currentSheet ? currentSheet.index : 1} (A4)</span>
-            </button>
+            {currentSheet && (
+              <button
+                onClick={() => handlePrintA4(false)}
+                className="bg-[#bcbcba] hover:bg-[#d6d6d4] text-[#26211a] font-black text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-md hover:shadow-lg transition-all active:scale-95 border-2 border-[#6d4023]"
+                title="Imprimir plano de la placa actual en hoja A4 horizontal"
+              >
+                <Printer className="w-4 h-4 text-[#26211a] shrink-0" />
+                <span>Imprimir Placa {currentSheet.index} (A4)</span>
+              </button>
+            )}
 
             {/* Botón Imprimir Todas las Placas si hay más de 1 */}
             {result.sheets.length > 1 && (
@@ -1113,6 +1124,43 @@ export default function CutOptimizerModal({
                 Placa {currentSheet?.index || 1} de {result.sheetCount}
                 {currentSheet?.material && ` (${currentSheet.material})`}
               </div>
+            </div>
+          )}
+
+          {/* Aviso de piezas excluidas del plano de corte (madera maciza / no melamina) */}
+          {result.excludedPieces && result.excludedPieces.length > 0 && (
+            <div className="bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-800/70 p-3.5 rounded-xl flex items-start gap-2.5 text-xs no-print">
+              <Info className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-bold text-amber-900 dark:text-amber-200">
+                  {result.excludedPieces.length} {result.excludedPieces.length === 1 ? 'pieza excluida' : 'piezas excluidas'} de los planos de corte 2D ({result.excludedUnitsCount} un. — no son placa/melamina):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {result.excludedPieces.map((ep) => (
+                    <span
+                      key={ep.originalIndex}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                    >
+                      <span>{ep.name}</span>
+                      <span className="text-slate-400 font-mono">({ep.qty}× {ep.length}×{ep.width})</span>
+                      <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300">· {ep.material || ep.exclusionLabel}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Estado vacío si todas las piezas están excluidas del plano de corte */}
+          {!currentSheet && (
+            <div className="bg-slate-50 dark:bg-slate-800/50 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-8 text-center space-y-2">
+              <Layers className="w-8 h-8 text-amber-600 mx-auto opacity-75" />
+              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                No hay piezas de melamina / placa para optimizar en corte 2D
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                Todas las piezas de este despiece están marcadas fuera de plano de corte (ej. madera maciza u otro material). Podés revisarlas abajo en la tabla.
+              </p>
             </div>
           )}
 
@@ -1574,11 +1622,13 @@ export default function CutOptimizerModal({
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {cutlist.map((piece, idx) => {
+                      const excluded = isPieceExcludedFromCutPlan(piece);
+                      const exclusionLabel = getPieceExclusionLabel(piece);
                       const color = PIECE_COLORS[idx % PIECE_COLORS.length];
-                      const isAllowed = isPieceRotationAllowed(idx);
+                      const isAllowed = !excluded && isPieceRotationAllowed(idx);
                       const hasGrain = piece?.grain && /veta|largo/i.test(piece.grain);
-                      const isOverridden = rotationOverrides[idx] !== undefined;
-                      const placements = effectiveSheets.flatMap(s => 
+                      const isOverridden = !excluded && rotationOverrides[idx] !== undefined;
+                      const placements = excluded ? [] : effectiveSheets.flatMap(s => 
                         s.placedPieces.filter(p => p.originalIndex === idx).map(p => ({
                           sheetIndex: s.index,
                           sheetMaterial: s.material,
@@ -1590,7 +1640,9 @@ export default function CutOptimizerModal({
                         <tr 
                           key={idx} 
                           className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${
-                            isAllowed ? '' : 'bg-slate-50/30 dark:bg-slate-900/30'
+                            excluded
+                              ? 'bg-amber-50/40 dark:bg-amber-950/15 opacity-80'
+                              : isAllowed ? '' : 'bg-slate-50/30 dark:bg-slate-900/30'
                           }`}
                         >
                           <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-400">
@@ -1599,14 +1651,18 @@ export default function CutOptimizerModal({
                           <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
                             <span 
                               className="w-3 h-3 rounded-full shrink-0" 
-                              style={{ backgroundColor: color }}
+                              style={{ backgroundColor: excluded ? '#94a3b8' : color }}
                             ></span>
                             <span>{piece.piece_name || `Pieza ${idx + 1}`}</span>
                           </td>
                           <td className="py-2.5 px-3">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-900">
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              excluded
+                                ? 'bg-stone-100 dark:bg-stone-900/70 text-stone-700 dark:text-stone-300 border-stone-300 dark:border-stone-700'
+                                : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-900'
+                            }`}>
                               <Layers className="w-3 h-3 shrink-0" />
-                              {piece.material || 'Melamina 18mm'}
+                              {piece.material || (excluded ? exclusionLabel : 'Melamina 18mm')}
                             </span>
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono font-bold">{piece.length}</td>
@@ -1617,46 +1673,58 @@ export default function CutOptimizerModal({
                             </span>
                           </td>
                           <td className="py-2.5 px-3 text-center">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                              hasGrain
-                                ? 'bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950 dark:text-amber-300'
-                                : 'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400'
-                            }`}>
-                              {piece.grain || (hasGrain ? 'A lo largo' : 'Sin veta')}
-                            </span>
+                            {excluded ? (
+                              <span className="text-[10px] text-slate-400 italic">No aplica</span>
+                            ) : (
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                hasGrain
+                                  ? 'bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950 dark:text-amber-300'
+                                  : 'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400'
+                              }`}>
+                                {piece.grain || (hasGrain ? 'A lo largo' : 'Sin veta')}
+                              </span>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-center bg-amber-50/30 dark:bg-amber-950/10 border-x border-amber-200/50">
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="checkbox"
-                                checked={isAllowed}
-                                onChange={() => togglePieceRotation(idx)}
-                                className="w-4 h-4 accent-amber-600 rounded cursor-pointer"
-                              />
-                              <span className={`text-[11px] font-bold flex items-center gap-1 ${
-                                isAllowed 
-                                  ? 'text-amber-800 dark:text-amber-300' 
-                                  : 'text-slate-400 dark:text-slate-500'
-                              }`}>
-                                {isAllowed ? (
-                                  <>
-                                    <RotateCw className="w-3 h-3 text-amber-600" /> Puede girar
-                                  </>
-                                ) : (
-                                  <>
-                                    <Lock className="w-3 h-3 text-slate-400" /> Fijo
-                                  </>
-                                )}
-                              </span>
-                              {isOverridden && (
-                                <span className="text-[9px] text-amber-700 font-mono bg-amber-100 px-1 rounded dark:bg-amber-900 dark:text-amber-200" title="Modificado manualmente">
-                                  Manual
+                            {excluded ? (
+                              <span className="text-[10px] text-slate-400 italic">—</span>
+                            ) : (
+                              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={isAllowed}
+                                  onChange={() => togglePieceRotation(idx)}
+                                  className="w-4 h-4 accent-amber-600 rounded cursor-pointer"
+                                />
+                                <span className={`text-[11px] font-bold flex items-center gap-1 ${
+                                  isAllowed 
+                                    ? 'text-amber-800 dark:text-amber-300' 
+                                    : 'text-slate-400 dark:text-slate-500'
+                                }`}>
+                                  {isAllowed ? (
+                                    <>
+                                      <RotateCw className="w-3 h-3 text-amber-600" /> Puede girar
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Lock className="w-3 h-3 text-slate-400" /> Fijo
+                                    </>
+                                  )}
                                 </span>
-                              )}
-                            </label>
+                                {isOverridden && (
+                                  <span className="text-[9px] text-amber-700 font-mono bg-amber-100 px-1 rounded dark:bg-amber-900 dark:text-amber-200" title="Modificado manualmente">
+                                    Manual
+                                  </span>
+                                )}
+                              </label>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-center font-mono text-[11px]">
-                            {placements.length > 0 ? (
+                            {excluded ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                Fuera de corte ({exclusionLabel})
+                              </span>
+                            ) : placements.length > 0 ? (
                               <div className="flex flex-wrap justify-center gap-1">
                                 {placements.map((plc, pIdx) => (
                                   <span

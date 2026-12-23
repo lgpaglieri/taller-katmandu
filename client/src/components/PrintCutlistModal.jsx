@@ -2,6 +2,7 @@ import React from 'react';
 import { Printer, Hammer, X, Calendar, User } from 'lucide-react';
 import { formatDate } from '../utils/formatters';
 import { printElementInIframe } from '../utils/printElement';
+import { isPieceExcludedFromCutPlan, getPieceExclusionLabel } from '../utils/cutOptimizer';
 
 export default function PrintCutlistModal({ order, settings, onClose }) {
   if (!order) return null;
@@ -103,38 +104,52 @@ export default function PrintCutlistModal({ order, settings, onClose }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {cutlist.map((item, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50">
-                      <td className="py-2 px-3 font-bold text-slate-900 border-r border-slate-200">
-                        {item.piece_name}
-                      </td>
-                      <td className="py-2 px-3 text-center font-black text-amber-800 text-sm border-r border-slate-200">
-                        {item.qty}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono font-bold text-sm border-r border-slate-200">
-                        {item.length}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono font-bold text-sm border-r border-slate-200">
-                        {item.width}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono border-r border-slate-200">
-                        {item.thickness}
-                      </td>
-                      <td className="py-2 px-3 text-slate-700 border-r border-slate-200 font-medium">
-                        {item.material || '-'}
-                      </td>
-                      <td className="py-2 px-3 text-slate-600 text-[11px] border-r border-slate-200">
-                        {item.edge_L1 && item.edge_L1 !== 'No' ? `L1: ${item.edge_L1} ` : ''}
-                        {item.edge_L2 && item.edge_L2 !== 'No' ? `L2: ${item.edge_L2} ` : ''}
-                        {item.edge_W1 && item.edge_W1 !== 'No' ? `A1: ${item.edge_W1} ` : ''}
-                        {item.edge_W2 && item.edge_W2 !== 'No' ? `A2: ${item.edge_W2}` : ''}
-                        {(!item.edge_L1 && !item.edge_L2 && !item.edge_W1 && !item.edge_W2) && 'Sin cantos'}
-                      </td>
-                      <td className="py-2 px-3 text-center">
-                        <div className="w-4 h-4 border-2 border-slate-400 rounded mx-auto"></div>
-                      </td>
-                    </tr>
-                  ))}
+                  {cutlist.map((item, idx) => {
+                    const excluded = isPieceExcludedFromCutPlan(item);
+                    return (
+                      <tr key={idx} className={excluded ? 'bg-amber-50/40' : 'hover:bg-slate-50'}>
+                        <td className="py-2 px-3 font-bold text-slate-900 border-r border-slate-200">
+                          {item.piece_name}
+                        </td>
+                        <td className="py-2 px-3 text-center font-black text-amber-800 text-sm border-r border-slate-200">
+                          {item.qty}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-sm border-r border-slate-200">
+                          {item.length}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-sm border-r border-slate-200">
+                          {item.width}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono border-r border-slate-200">
+                          {item.thickness}
+                        </td>
+                        <td className="py-2 px-3 text-slate-700 border-r border-slate-200 font-medium">
+                          {item.material || '-'}
+                          {excluded && (
+                            <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                              {getPieceExclusionLabel(item)} (Sin corte 2D)
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-slate-600 text-[11px] border-r border-slate-200">
+                          {excluded ? (
+                            'No aplica'
+                          ) : (
+                            <>
+                              {item.edge_L1 && item.edge_L1 !== 'No' ? `L1: ${item.edge_L1} ` : ''}
+                              {item.edge_L2 && item.edge_L2 !== 'No' ? `L2: ${item.edge_L2} ` : ''}
+                              {item.edge_W1 && item.edge_W1 !== 'No' ? `A1: ${item.edge_W1} ` : ''}
+                              {item.edge_W2 && item.edge_W2 !== 'No' ? `A2: ${item.edge_W2}` : ''}
+                              {(!item.edge_L1 && !item.edge_L2 && !item.edge_W1 && !item.edge_W2) && 'Sin cantos'}
+                            </>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-center">
+                          <div className="w-4 h-4 border-2 border-slate-400 rounded mx-auto"></div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

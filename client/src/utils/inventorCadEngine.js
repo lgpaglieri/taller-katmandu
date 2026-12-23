@@ -1,4 +1,4 @@
-// Motor CAD para importar muebles desde Autodesk Inventor (.STEP/.STP, .IGES, .JSON iLogic)
+// Motor CAD para importar muebles desde Autodesk Inventor, Fabivo, SketchUp o Blender (.STEP/.STP, .IGES, .GLB/.GLTF, .JSON iLogic)
 // Extrae placas, dimensiones exactas en mm, clasificación automática (nombre + geometría 3D) y modelos de ejemplo.
 
 export const PIECE_ROLES = [
@@ -419,12 +419,168 @@ function buildMeshNameMap(root) {
 
 /**
  * Detecta la escala probable (mm vs cm vs m) a partir de la dimensión máxima del ensamblaje.
+ * En archivos GLB/glTF la especificación estándar es metros, por lo que preferMeters amplía el umbral de metros.
  */
-function guessUnitScaleFromMaxExtent(maxExtent) {
+function guessUnitScaleFromMaxExtent(maxExtent, { preferMeters = false } = {}) {
   if (!Number.isFinite(maxExtent) || maxExtent <= 0) return { scale: 1, detectedUnit: 'mm' };
-  if (maxExtent < 6) return { scale: 1000, detectedUnit: 'm' };
+  const meterThreshold = preferMeters ? 20 : 6;
+  if (maxExtent < meterThreshold) return { scale: 1000, detectedUnit: 'm' };
   if (maxExtent < 260) return { scale: 10, detectedUnit: 'cm' };
   return { scale: 1, detectedUnit: 'mm' };
+}
+
+function isGenericNodeName(name = '') {
+  const clean = String(name || '').trim().toLowerCase();
+  if (!clean) return true;
+  return /^(scene|root|rootnode|group|node|mesh|object|primitive|geometry|default|cube|box|solid|body|part)[\s_.:-]*\d*$/.test(clean);
+}
+
+function resolveMeshLabel(mesh, fallbackIdx) {
+  let curr = mesh;
+  let fallback = '';
+  while (curr) {
+    const raw = String(curr.name || '')
+      .replace(/\.(ipt|iam|glb|gltf)$/i, '')
+      .replace(/:\d+$/, '')
+      .trim();
+    if (raw) {
+      if (!fallback) fallback = raw;
+      if (!isGenericNodeName(raw)) return raw;
+    }
+    curr = curr.parent;
+  }
+  return fallback || `Pieza_${fallbackIdx + 1}`;
+}
+
+/**
+ * Importa un archivo 3D .GLB / .GLTF (Fabivo, SketchUp, Blender, Fusion, etc.) usando Three.js GLTFLoader.
+ * Hornea transformaciones de escena a coordenadas de mundo, extrae mallas individuales y detecta unidades automáticamente.
+ */
+export async function importGlbOrGltfFile(file) {
+  const THREE = await import('three');
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const payload = ext === 'gltf' ? await file.text() : await file.arrayBuffer();
+
+  const loader = new GLTFLoader();
+  const gltf = await new Promise((resolve, reject) => {
+    loader.parse(
+      payload,
+      '',
+      (parsed) => resolve(parsed),
+      (err) => reject(new Error(err?.message || 'No se pudo leer el archivo 3D GLB/GLTF.'))
+    );
+  });
+
+  const root = gltf?.scene || gltf?.scenes?.[0];
+  if (!root) {
+    throw new Error('El archivo GLB/GLTF no contiene una escena 3D válida.');
+  }
+
+  root.updateMatrixWorld(true);
+
+  const rawMin = { x: Infinity, y: Infinity, z: Infinity };
+  const rawMax = { x: -Infinity, y: -Infinity, z: -Infinity };
+  const rawPieces = [];
+  const tmpVec = new THREE.Vector3();
+  const tmpColor = new THREE.Color();
+
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const posAttr = obj.geometry.attributes?.position;
+    if (!posAttr || posAttr.count < 3) return;
+
+    const vertCount = posAttr.count;
+    const rawPositions = new Float32Array(vertCount * 3);
+    let mMinX = Infinity, mMinY = Infinity, mMinZ = Infinity;
+    let mMaxX = -Infinity, mMaxY = -Infinity, mMaxZ = -Infinity;
+
+    for (let i = 0; i < vertCount; i++) {
+      tmpVec.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrixWorld);
+      const x = tmpVec.x;
+      const y = tmpVec.y;
+      const z = tmpVec.z;
+      rawPositions[i * 3] = x;
+      rawPositions[i * 3 + 1] = y;
+      rawPositions[i * 3 + 2] = z;
+
+      if (x < mMinX) mMinX = x;
+      if (y < mMinY) mMinY = y;
+      if (z < mMinZ) mMinZ = z;
+      if (x > mMaxX) mMaxX = x;
+      if (y > mMaxY) mMaxY = y;
+      if (z > mMaxZ) mMaxZ = z;
+    }
+
+    // Descartar geometrías degeneradas / vacías
+    if ((mMaxX - mMinX) < 1e-6 && (mMaxY - mMinY) < 1e-6 && (mMaxZ - mMinZ) < 1e-6) {
+      return;
+    }
+
+    if (mMinX < rawMin.x) rawMin.x = mMinX;
+    if (mMinY < rawMin.y) rawMin.y = mMinY;
+    if (mMinZ < rawMin.z) rawMin.z = mMinZ;
+    if (mMaxX > rawMax.x) rawMax.x = mMaxX;
+    if (mMaxY > rawMax.y) rawMax.y = mMaxY;
+    if (mMaxZ > rawMax.z) rawMax.z = mMaxZ;
+
+    let rawIndices = null;
+    if (obj.geometry.index?.array) {
+      rawIndices = new Uint32Array(obj.geometry.index.array);
+      if (obj.matrixWorld.determinant() < 0) {
+        for (let i = 0; i + 2 < rawIndices.length; i += 3) {
+          const tmp = rawIndices[i + 1];
+          rawIndices[i + 1] = rawIndices[i + 2];
+          rawIndices[i + 2] = tmp;
+        }
+      }
+    }
+
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    let originalColor = null;
+    if (mat?.color) {
+      tmpColor.copy(mat.color).convertLinearToSRGB();
+      const r = Math.round(Math.min(1, Math.max(0, tmpColor.r)) * 255);
+      const g = Math.round(Math.min(1, Math.max(0, tmpColor.g)) * 255);
+      const b = Math.round(Math.min(1, Math.max(0, tmpColor.b)) * 255);
+      originalColor = `rgb(${r}, ${g}, ${b})`;
+    }
+
+    const rawMatName = String(mat?.name || '').trim();
+    const cleanMatName = rawMatName && !/^(default|material|mat)[\s_.-]*\d*$/i.test(rawMatName)
+      ? rawMatName
+      : null;
+
+    const idx = rawPieces.length;
+    rawPieces.push({
+      id: `P${String(idx + 1).padStart(2, '0')}`,
+      name: resolveMeshLabel(obj, idx),
+      material: cleanMatName,
+      rawPositions,
+      rawIndices,
+      originalColor,
+    });
+  });
+
+  if (rawPieces.length === 0) {
+    throw new Error('No se encontraron mallas 3D válidas dentro del archivo GLB/GLTF.');
+  }
+
+  const maxExtent = Math.max(
+    rawMax.x - rawMin.x,
+    rawMax.y - rawMin.y,
+    rawMax.z - rawMin.z
+  );
+  const { scale, detectedUnit } = guessUnitScaleFromMaxExtent(maxExtent, { preferMeters: true });
+
+  return {
+    title: file.name.replace(/\.(glb|gltf)$/i, ''),
+    sourceFormat: ext.toUpperCase(),
+    detectedUnit,
+    defaultUnitScale: scale,
+    rawPieces,
+  };
 }
 
 /**

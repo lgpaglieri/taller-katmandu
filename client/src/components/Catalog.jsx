@@ -28,6 +28,11 @@ import {
 import { formatCurrency } from '../utils/formatters';
 import { api } from '../services/api';
 import { generateProductCode, normalizeSku, SKU_GUIDE_PRODUCTS } from '../utils/skuGenerator';
+import {
+  isPieceExcludedFromCutPlan,
+  getPieceMaterialType,
+  getPieceExclusionLabel
+} from '../utils/cutOptimizer';
 import ImportCutlistModal from './ImportCutlistModal';
 
 export default function Catalog({ 
@@ -396,12 +401,44 @@ export default function Catalog({
   };
 
   // Manejo de piezas en formulario
-  const handleAddPiece = () => {
+  const handleAddPiece = (asSolidWood = false) => {
     setFormData(prev => ({
       ...prev,
       cutlist: [
         ...prev.cutlist,
-        { piece_name: 'Nueva Pieza', qty: 1, length: 600, width: 400, thickness: 18, material: 'Melamina 18mm', grain: 'A lo largo', edge_L1: 'No', edge_L2: 'No', edge_W1: 'No', edge_W2: 'No', notes: '' }
+        asSolidWood
+          ? {
+              piece_name: 'Pieza Madera Maciza',
+              qty: 1,
+              length: 800,
+              width: 300,
+              thickness: 25,
+              material: 'Madera maciza',
+              material_type: 'madera_maciza',
+              exclude_from_cutplan: true,
+              grain: 'A lo largo',
+              edge_L1: 'No',
+              edge_L2: 'No',
+              edge_W1: 'No',
+              edge_W2: 'No',
+              notes: ''
+            }
+          : {
+              piece_name: 'Nueva Pieza',
+              qty: 1,
+              length: 600,
+              width: 400,
+              thickness: 18,
+              material: 'Melamina 18mm',
+              material_type: 'placa',
+              exclude_from_cutplan: false,
+              grain: 'A lo largo',
+              edge_L1: 'No',
+              edge_L2: 'No',
+              edge_W1: 'No',
+              edge_W2: 'No',
+              notes: ''
+            }
       ]
     }));
   };
@@ -417,6 +454,31 @@ export default function Catalog({
     setFormData(prev => {
       const updated = [...prev.cutlist];
       updated[index] = { ...updated[index], [field]: val };
+      return { ...prev, cutlist: updated };
+    });
+  };
+
+  const handleUpdatePieceMaterialType = (index, nextType) => {
+    setFormData(prev => {
+      const updated = [...prev.cutlist];
+      const current = updated[index] || {};
+      const exclude = nextType !== 'placa';
+      let nextMaterial = current.material || '';
+
+      if (nextType === 'madera_maciza' && (!nextMaterial || /^melamina\b/i.test(nextMaterial.trim()) || nextMaterial === 'Otro material')) {
+        nextMaterial = 'Madera maciza';
+      } else if (nextType === 'no_placa' && (!nextMaterial || /^melamina\b/i.test(nextMaterial.trim()) || nextMaterial === 'Madera maciza')) {
+        nextMaterial = 'Otro material';
+      } else if (nextType === 'placa' && (!nextMaterial || nextMaterial === 'Madera maciza' || nextMaterial === 'Otro material')) {
+        nextMaterial = 'Melamina 18mm';
+      }
+
+      updated[index] = {
+        ...current,
+        material_type: nextType,
+        exclude_from_cutplan: exclude,
+        material: nextMaterial
+      };
       return { ...prev, cutlist: updated };
     });
   };
@@ -745,11 +807,16 @@ export default function Catalog({
               {/* SECCIÓN DE DESPIECE / CUT LIST */}
               <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Hammer className="w-4 h-4 text-amber-700" />
                     <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                       Lista de Despiece & Medidas de Corte ({selectedProduct.cutlist?.length || 0} piezas)
                     </h3>
+                    {selectedProduct.cutlist?.some(isPieceExcludedFromCutPlan) && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                        {selectedProduct.cutlist.filter(isPieceExcludedFromCutPlan).length} fuera de corte 2D
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -796,23 +863,41 @@ export default function Catalog({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {selectedProduct.cutlist.map((item, idx) => (
-                          <tr key={idx} className="hover:bg-slate-50">
-                            <td className="py-2 px-3 font-bold text-slate-800">{item.piece_name}</td>
-                            <td className="py-2 px-3 text-center font-bold text-amber-700">{item.qty}</td>
-                            <td className="py-2 px-3 text-right font-mono font-bold">{item.length}</td>
-                            <td className="py-2 px-3 text-right font-mono font-bold">{item.width}</td>
-                            <td className="py-2 px-3 text-right font-mono">{item.thickness} mm</td>
-                            <td className="py-2 px-3 text-slate-600">{item.material || '-'}</td>
-                            <td className="py-2 px-3 text-slate-500 text-[11px]">
-                              {item.edge_L1 && item.edge_L1 !== 'No' ? `L1: ${item.edge_L1} ` : ''}
-                              {item.edge_L2 && item.edge_L2 !== 'No' ? `L2: ${item.edge_L2} ` : ''}
-                              {item.edge_W1 && item.edge_W1 !== 'No' ? `A1: ${item.edge_W1} ` : ''}
-                              {item.edge_W2 && item.edge_W2 !== 'No' ? `A2: ${item.edge_W2}` : ''}
-                              {(!item.edge_L1 && !item.edge_L2 && !item.edge_W1 && !item.edge_W2) && '-'}
-                            </td>
-                          </tr>
-                        ))}
+                        {selectedProduct.cutlist.map((item, idx) => {
+                          const excluded = isPieceExcludedFromCutPlan(item);
+                          return (
+                            <tr key={idx} className={excluded ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-slate-50'}>
+                              <td className="py-2 px-3 font-bold text-slate-800">{item.piece_name}</td>
+                              <td className="py-2 px-3 text-center font-bold text-amber-700">{item.qty}</td>
+                              <td className="py-2 px-3 text-right font-mono font-bold">{item.length}</td>
+                              <td className="py-2 px-3 text-right font-mono font-bold">{item.width}</td>
+                              <td className="py-2 px-3 text-right font-mono">{item.thickness} mm</td>
+                              <td className="py-2 px-3 text-slate-600">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>{item.material || '-'}</span>
+                                  {excluded && (
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                      {getPieceExclusionLabel(item)} · Sin corte 2D
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-2 px-3 text-slate-500 text-[11px]">
+                                {excluded ? (
+                                  <span className="text-slate-400 italic">No aplica (no placa)</span>
+                                ) : (
+                                  <>
+                                    {item.edge_L1 && item.edge_L1 !== 'No' ? `L1: ${item.edge_L1} ` : ''}
+                                    {item.edge_L2 && item.edge_L2 !== 'No' ? `L2: ${item.edge_L2} ` : ''}
+                                    {item.edge_W1 && item.edge_W1 !== 'No' ? `A1: ${item.edge_W1} ` : ''}
+                                    {item.edge_W2 && item.edge_W2 !== 'No' ? `A2: ${item.edge_W2}` : ''}
+                                    {(!item.edge_L1 && !item.edge_L2 && !item.edge_W1 && !item.edge_W2) && '-'}
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1233,8 +1318,13 @@ export default function Catalog({
                         {formData.cutlist.length} piezas ({formData.cutlist.reduce((sum, p) => sum + (p.qty || 1), 0)} un.)
                       </span>
                     )}
+                    {formData.cutlist.some(isPieceExcludedFromCutPlan) && (
+                      <span className="text-[10px] font-bold text-amber-900 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 px-2 py-0.5 rounded-full">
+                        {formData.cutlist.filter(isPieceExcludedFromCutPlan).length} fuera de corte 2D
+                      </span>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setIsImportModalOpen(true)}
@@ -1246,20 +1336,32 @@ export default function Catalog({
                     </button>
                     <button
                       type="button"
-                      onClick={handleAddPiece}
+                      onClick={() => handleAddPiece(false)}
                       className="bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
                     >
-                      <Plus className="w-3.5 h-3.5" /> Agregar Pieza
+                      <Plus className="w-3.5 h-3.5" /> Agregar Placa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAddPiece(true)}
+                      className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                      title="Agrega una pieza de madera maciza u otro material excluida de los planos de corte 2D"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Madera Maciza
                     </button>
                   </div>
                 </div>
+
+                <p className="text-[11px] text-slate-500">
+                  Las piezas marcadas como <b>Madera maciza</b> u <b>Otro / No placa</b> quedan registradas en el despiece del mueble pero <b>no se incluyen en los planos de corte 2D</b> de melamina.
+                </p>
 
                 {formData.cutlist.length === 0 ? (
                   <div className="text-center py-8 bg-slate-50 rounded-lg border border-dashed border-slate-300 space-y-2.5">
                     <p className="text-xs text-slate-500 font-medium">
                       No hay piezas en el despiece de este mueble todavía.
                     </p>
-                    <div className="flex items-center justify-center gap-2">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
                       <button
                         type="button"
                         onClick={() => setIsImportModalOpen(true)}
@@ -1270,95 +1372,123 @@ export default function Catalog({
                       </button>
                       <button
                         type="button"
-                        onClick={handleAddPiece}
+                        onClick={() => handleAddPiece(false)}
                         className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
                       >
-                        + Cargar a mano
+                        + Cargar placa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAddPiece(true)}
+                        className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+                      >
+                        + Madera maciza
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-60 overflow-y-auto">
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-72 overflow-y-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-100 text-slate-600 font-semibold sticky top-0">
+                      <thead className="bg-slate-100 text-slate-600 font-semibold sticky top-0 z-10">
                         <tr>
                           <th className="py-2 px-2">Pieza</th>
-                          <th className="py-2 px-2 text-center w-16">Cant.</th>
+                          <th className="py-2 px-2 text-center w-14">Cant.</th>
                           <th className="py-2 px-2 text-right w-20">Largo</th>
                           <th className="py-2 px-2 text-right w-20">Ancho</th>
-                          <th className="py-2 px-2 text-right w-16">Esp.</th>
-                          <th className="py-2 px-2">Material</th>
-                          <th className="py-2 px-2 w-10"></th>
+                          <th className="py-2 px-2 text-right w-14">Esp.</th>
+                          <th className="py-2 px-2 min-w-[140px]">Material</th>
+                          <th className="py-2 px-2 min-w-[155px]">Tipo / Plano Corte</th>
+                          <th className="py-2 px-2 w-8"></th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {formData.cutlist.map((piece, idx) => (
-                          <tr key={idx}>
-                            <td className="p-1">
-                              <input
-                                type="text"
-                                value={piece.piece_name}
-                                onChange={(e) => handleUpdatePiece(idx, 'piece_name', e.target.value)}
-                                className="w-full p-1 border border-slate-200 rounded text-xs font-semibold"
-                              />
-                            </td>
-                            <td className="p-1 text-center">
-                              <input
-                                type="number"
-                                min="1"
-                                value={piece.qty}
-                                onChange={(e) => handleUpdatePiece(idx, 'qty', parseInt(e.target.value, 10) || 1)}
-                                className="w-full p-1 border border-slate-200 rounded text-xs text-center font-bold text-amber-700"
-                              />
-                            </td>
-                            <td className="p-1">
-                              <input
-                                type="number"
-                                min="1"
-                                value={piece.length}
-                                onChange={(e) => handleUpdatePiece(idx, 'length', parseInt(e.target.value, 10) || 0)}
-                                className="w-full p-1 border border-slate-200 rounded text-xs text-right font-mono"
-                              />
-                            </td>
-                            <td className="p-1">
-                              <input
-                                type="number"
-                                min="1"
-                                value={piece.width}
-                                onChange={(e) => handleUpdatePiece(idx, 'width', parseInt(e.target.value, 10) || 0)}
-                                className="w-full p-1 border border-slate-200 rounded text-xs text-right font-mono"
-                              />
-                            </td>
-                            <td className="p-1">
-                              <input
-                                type="number"
-                                min="1"
-                                value={piece.thickness}
-                                onChange={(e) => handleUpdatePiece(idx, 'thickness', parseInt(e.target.value, 10) || 18)}
-                                className="w-full p-1 border border-slate-200 rounded text-xs text-right font-mono"
-                              />
-                            </td>
-                            <td className="p-1">
-                              <input
-                                type="text"
-                                list="catalog-sheet-materials-list"
-                                value={piece.material}
-                                onChange={(e) => handleUpdatePiece(idx, 'material', e.target.value)}
-                                placeholder="Ej: Melamina Blanca 18mm"
-                                className="w-full p-1 border border-slate-200 rounded text-xs font-medium"
-                              />
-                            </td>
-                            <td className="p-1 text-center">
-                              <button
-                                type="button"
-                                onClick={() => handleRemovePiece(idx)}
-                                className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
-                              >
-                                ✕
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                        {formData.cutlist.map((piece, idx) => {
+                          const matType = getPieceMaterialType(piece);
+                          const excluded = isPieceExcludedFromCutPlan(piece);
+                          return (
+                            <tr key={idx} className={excluded ? 'bg-amber-50/45 dark:bg-amber-950/20' : ''}>
+                              <td className="p-1">
+                                <input
+                                  type="text"
+                                  value={piece.piece_name}
+                                  onChange={(e) => handleUpdatePiece(idx, 'piece_name', e.target.value)}
+                                  className="w-full p-1 border border-slate-200 rounded text-xs font-semibold"
+                                />
+                              </td>
+                              <td className="p-1 text-center">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={piece.qty}
+                                  onChange={(e) => handleUpdatePiece(idx, 'qty', parseInt(e.target.value, 10) || 1)}
+                                  className="w-full p-1 border border-slate-200 rounded text-xs text-center font-bold text-amber-700"
+                                />
+                              </td>
+                              <td className="p-1">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={piece.length}
+                                  onChange={(e) => handleUpdatePiece(idx, 'length', parseInt(e.target.value, 10) || 0)}
+                                  className="w-full p-1 border border-slate-200 rounded text-xs text-right font-mono"
+                                />
+                              </td>
+                              <td className="p-1">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={piece.width}
+                                  onChange={(e) => handleUpdatePiece(idx, 'width', parseInt(e.target.value, 10) || 0)}
+                                  className="w-full p-1 border border-slate-200 rounded text-xs text-right font-mono"
+                                />
+                              </td>
+                              <td className="p-1">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={piece.thickness}
+                                  onChange={(e) => handleUpdatePiece(idx, 'thickness', parseInt(e.target.value, 10) || 18)}
+                                  className="w-full p-1 border border-slate-200 rounded text-xs text-right font-mono"
+                                />
+                              </td>
+                              <td className="p-1">
+                                <input
+                                  type="text"
+                                  list={excluded ? 'catalog-solid-materials-list' : 'catalog-sheet-materials-list'}
+                                  value={piece.material}
+                                  onChange={(e) => handleUpdatePiece(idx, 'material', e.target.value)}
+                                  placeholder={excluded ? 'Ej: Petiribí macizo' : 'Ej: Melamina Blanca 18mm'}
+                                  className="w-full p-1 border border-slate-200 rounded text-xs font-medium"
+                                />
+                              </td>
+                              <td className="p-1">
+                                <select
+                                  value={matType}
+                                  onChange={(e) => handleUpdatePieceMaterialType(idx, e.target.value)}
+                                  className={`w-full p-1 border rounded text-[11px] font-bold cursor-pointer ${
+                                    excluded
+                                      ? 'border-amber-400 bg-amber-100/70 text-amber-950'
+                                      : 'border-slate-200 bg-white text-slate-700'
+                                  }`}
+                                  title="Elegí si esta pieza entra en el optimizador de placas 2D o queda fuera (madera maciza u otro material)"
+                                >
+                                  <option value="placa">Placa (Corte 2D)</option>
+                                  <option value="madera_maciza">Madera maciza (Sin corte)</option>
+                                  <option value="no_placa">Otro / No placa (Sin corte)</option>
+                                </select>
+                              </td>
+                              <td className="p-1 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemovePiece(idx)}
+                                  className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
+                                >
+                                  ✕
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1366,6 +1496,22 @@ export default function Catalog({
                 {/* Datalist con los materiales de placas cargados en el taller */}
                 <datalist id="catalog-sheet-materials-list">
                   {materials && materials.filter(m => m.category === 'placas' || m.unit === 'placa').map(m => (
+                    <option key={m.id} value={m.name} />
+                  ))}
+                </datalist>
+                {/* Datalist para piezas de madera maciza u otros materiales fuera de corte 2D */}
+                <datalist id="catalog-solid-materials-list">
+                  <option value="Madera maciza" />
+                  <option value="Petiribí macizo" />
+                  <option value="Paraíso macizo" />
+                  <option value="Guayubira maciza" />
+                  <option value="Roble macizo" />
+                  <option value="Eucalipto alistonado" />
+                  <option value="Pino macizo" />
+                  <option value="Hierro / Caño estructural" />
+                  <option value="Vidrio / Espejo" />
+                  <option value="Mármol / Granito" />
+                  {materials && materials.filter(m => m.category !== 'placas' && m.unit !== 'placa').map(m => (
                     <option key={m.id} value={m.name} />
                   ))}
                 </datalist>

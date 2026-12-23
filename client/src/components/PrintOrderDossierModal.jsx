@@ -5,6 +5,7 @@ import {
   FolderArchive 
 } from 'lucide-react';
 import { formatCurrency, formatDate, ORDER_STATUSES, PAYMENT_METHODS, escapeHtml } from '../utils/formatters';
+import { isPieceExcludedFromCutPlan } from '../utils/cutOptimizer';
 
 export default function PrintOrderDossierModal({ 
   order, 
@@ -578,7 +579,12 @@ export default function PrintOrderDossierModal({
                         <td className="py-0.5 px-1 text-right font-mono font-bold border-r border-black" style={{ borderColor: '#000000' }}>{item.length}</td>
                         <td className="py-0.5 px-1 text-right font-mono font-bold border-r border-black" style={{ borderColor: '#000000' }}>{item.width}</td>
                         <td className="py-0.5 px-1 text-center font-mono border-r border-black" style={{ borderColor: '#000000' }}>{item.thickness} mm</td>
-                        <td className="py-0.5 px-1.5 border-r border-black" style={{ borderColor: '#000000' }}>{item.material || '-'}</td>
+                        <td className="py-0.5 px-1.5 border-r border-black" style={{ borderColor: '#000000' }}>
+                          {item.material || '-'}
+                          {isPieceExcludedFromCutPlan(item) && (
+                            <span className="ml-1 font-bold text-[8px]">[Sin corte 2D]</span>
+                          )}
+                        </td>
                         <td className="py-0.5 px-1.5 text-[8.5px] border-r border-black" style={{ borderColor: '#000000' }}>
                           {item.edge_L1 && item.edge_L1 !== 'No' ? `L1:${item.edge_L1} ` : ''}
                           {item.edge_L2 && item.edge_L2 !== 'No' ? `L2:${item.edge_L2} ` : ''}
